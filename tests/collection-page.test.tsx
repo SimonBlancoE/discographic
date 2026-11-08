@@ -203,6 +203,64 @@ describe('Collection page', () => {
     container = null;
   });
 
+  it('shows a retryable error instead of the empty-collection state when loading fails', async () => {
+    getCollection
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(createCollectionResponse('Recovered collection', 1, 'EUR'));
+
+    const rendered = await renderCollection();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const alert = rendered.querySelector('[role="alert"]');
+    expect(alert?.textContent ?? '').toContain('collection.loadError');
+    expect(rendered.textContent ?? '').not.toContain('collection.emptyTitle');
+
+    const retry = Array.from(alert?.querySelectorAll('button') ?? []).find((button) => button.textContent === 'app.errorRetry');
+    await act(async () => {
+      retry?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(getCollection).toHaveBeenCalledTimes(2);
+    expect(rendered.textContent ?? '').toContain('Recovered collection');
+    expect(rendered.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('keeps current results visible while a later page loads and scrolls back to the results', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const firstPage = { ...createCollectionResponse('First page record', 1, 'EUR'), pagination: { page: 1, limit: 20, total: 40, totalPages: 2 } };
+    const secondLoad = createDeferred<CollectionPageResponse>();
+    getCollection.mockResolvedValueOnce(firstPage).mockReturnValueOnce(secondLoad.promise);
+
+    const rendered = await renderCollection();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const next = Array.from(rendered.querySelectorAll('button')).find((button) => button.textContent?.includes('collection.next'));
+    await act(async () => {
+      next?.click();
+      await Promise.resolve();
+    });
+
+    // While page 2 loads, page 1 stays on screen (no table skeleton) and the region is marked busy.
+    expect(rendered.textContent ?? '').toContain('First page record');
+    expect(rendered.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      secondLoad.resolve({ ...createCollectionResponse('Second page record', 2, 'EUR'), pagination: { page: 2, limit: 20, total: 40, totalPages: 2 } });
+      await secondLoad.promise;
+    });
+
+    expect(rendered.textContent ?? '').toContain('Second page record');
+    expect(rendered.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
   it('keeps stale collection loads from replacing the latest response', async () => {
     const usdLoad = createDeferred<CollectionPageResponse>();
     const gbpLoad = createDeferred<CollectionPageResponse>();

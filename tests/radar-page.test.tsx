@@ -538,6 +538,28 @@ describe('Radar page', () => {
     expect(text).toContain(messages['radar.emptyBody']);
   });
 
+  it('offers a retry when the Wantlist fails to load and reloads it on demand', async () => {
+    authState.capabilities.canUseRadar = true;
+    getRadar.mockReset();
+    getRadar.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(createRadarResponse());
+
+    const rendered = await renderRadar();
+    const alert = rendered.querySelector('[role="alert"]');
+    expect(alert?.textContent ?? '').toContain(messages['radar.loadFailed']);
+
+    const retry = Array.from(alert?.querySelectorAll('button') ?? []).find((button) => button.textContent === 'app.errorRetry');
+    expect(retry).toBeDefined();
+
+    await act(async () => {
+      retry?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(getRadar).toHaveBeenCalledTimes(2);
+    expect(rendered.textContent ?? '').not.toContain(messages['radar.loadFailed']);
+  });
+
   it('shows plain-language getting-started guidance for a fresh Radar workspace', async () => {
     authState.capabilities.canUseRadar = true;
 

@@ -8,6 +8,7 @@ import ExportButton from '../components/ExportButton';
 import ImportButton from '../components/ImportButton';
 import FilterPanel from '../components/FilterPanel';
 import { CollectionSkeleton } from '../components/LoadingSkeletons';
+import LoadErrorPanel from '../components/LoadErrorPanel';
 import SearchBar from '../components/SearchBar';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
@@ -126,6 +127,10 @@ function Collection() {
     },
   });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+  const previousPage = useRef(page);
   const [visibleColumns, setVisibleColumns] = useState<ColumnId[]>(DEFAULT_VISIBLE);
   const [savedViews, setSavedViews] = useState<CollectionSavedView[]>([]);
   const [savedViewName, setSavedViewName] = useState('');
@@ -160,10 +165,14 @@ function Collection() {
       });
       if (collectionLoadSequence.current === requestSequence) {
         setPayload(response);
+        setLoadError('');
+        setHasLoaded(true);
       }
     } catch (error) {
       if (collectionLoadSequence.current === requestSequence) {
-        toast.error(t('collection.loadError', { error: getErrorMessage(error, t('client.networkError')) }));
+        const message = t('collection.loadError', { error: getErrorMessage(error, t('client.networkError')) });
+        setLoadError(message);
+        toast.error(message);
       }
     } finally {
       if (collectionLoadSequence.current === requestSequence) {
@@ -200,6 +209,17 @@ function Collection() {
   useEffect(() => {
     load();
   }, [page, sortBy, sortOrder, displayCurrency]);
+
+  // Pagination controls sit below the results; bring the new page into view instead of leaving
+  // the user at the bottom of it.
+  useEffect(() => {
+    if (previousPage.current === page) {
+      return;
+    }
+    previousPage.current = page;
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    resultsRef.current?.scrollIntoView?.({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
+  }, [page]);
 
   // Keep the URL in sync so Back from a release detail returns to the same page, sort and filters.
   // `replace` avoids one history entry per keystroke or click.
@@ -616,8 +636,16 @@ function Collection() {
         </div>
       ) : null}
 
-      {loading ? (
+      <div
+        ref={resultsRef}
+        aria-busy={loading}
+        className={`scroll-mt-6 transition-opacity ${loading && hasLoaded ? 'opacity-60' : ''}`}
+      >
+      {/* The skeleton is for the first load only; later loads keep the current results visible. */}
+      {loading && !hasLoaded ? (
         <CollectionSkeleton />
+      ) : loadError && !loading ? (
+        <LoadErrorPanel message={loadError} onRetry={() => { void load(); }} />
       ) : !payload.releases.length ? (
         <div className="glass-panel flex flex-col items-center gap-3 p-12 text-center">
           <Icon name="disc" size={40} className="text-slate-600" />
@@ -630,6 +658,7 @@ function Collection() {
       ) : (
         <CollectionTable releases={payload.releases} sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} onUpdate={handleUpdate} visibleColumns={tableVisibleColumns} currency={displayCurrency} />
       )}
+      </div>
 
       <nav className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between" aria-label={t('collection.pagination')}>
         <p className="text-sm text-slate-400">

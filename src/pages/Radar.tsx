@@ -346,6 +346,11 @@ function RadarReleaseRow({
               <img
                 src={item.cover_url}
                 alt={`${item.artist} - ${item.title}`}
+                // The Wantlist is unpaginated and these are full-size Discogs images shown at 80px.
+                loading="lazy"
+                decoding="async"
+                width={80}
+                height={80}
                 data-radar-cover={String(releaseKey)}
                 className="h-20 w-20 flex-none rounded-2xl border border-white/10 object-cover shadow-[0_12px_30px_rgba(15,23,42,0.35)] transition group-hover:border-brand-100/40"
               />
@@ -428,6 +433,7 @@ type RadarContentProps = {
   hasAnyRadarItems: boolean;
   loading: boolean;
   loadFailed: boolean;
+  onRetry: () => void;
   t: Translate;
 };
 
@@ -445,6 +451,7 @@ function renderRadarContent({
   hasAnyRadarItems,
   loading,
   loadFailed,
+  onRetry,
   t,
 }: RadarContentProps) {
   if (loading) {
@@ -457,8 +464,11 @@ function renderRadarContent({
 
   if (loadFailed) {
     return (
-      <div className="rounded-3xl border border-rose-300/20 bg-rose-950/20 p-8 text-center text-rose-100">
-        {t('radar.loadFailed')}
+      <div role="alert" className="flex flex-col items-center gap-4 rounded-3xl border border-rose-300/20 bg-rose-950/20 p-8 text-center text-rose-100">
+        <p>{t('radar.loadFailed')}</p>
+        <button type="button" className="secondary-button" onClick={onRetry}>
+          {t('app.errorRetry')}
+        </button>
       </div>
     );
   }
@@ -489,6 +499,7 @@ function Radar() {
   const [updateRun, setUpdateRun] = useState(createEmptyRadarUpdateRunStatus);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [updateStatusError, setUpdateStatusError] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [updateError, setUpdateError] = useState('');
@@ -553,7 +564,7 @@ function Radar() {
     return () => {
       cancelled = true;
     };
-  }, [accountUnavailable, capabilities.canUseRadar]);
+  }, [accountUnavailable, capabilities.canUseRadar, reloadKey]);
 
   useEffect(() => {
     if (accountUnavailable || !capabilities.canUseRadar || !updateRun.isRunning) {
@@ -789,6 +800,7 @@ function Radar() {
         hasAnyRadarItems: radar.items.length > 0,
         loading,
         loadFailed,
+        onRetry: () => setReloadKey((key) => key + 1),
         t,
       })}
 
