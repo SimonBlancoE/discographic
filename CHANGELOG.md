@@ -9,6 +9,10 @@ y este proyecto sigue [Versionado Semantico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Seguridad
+
+- Actualizadas las dependencias con avisos de seguridad conocidos (Express y sus dependencias `proxy-addr`, `body-parser` y `qs`; Multer; Sharp/libvips; Vite, Vitest, jsdom/undici, esbuild y source-map-js en desarrollo). `pnpm audit` queda sin vulnerabilidades conocidas.
+
 ### Mantenimiento
 
 - Retirado el ejecutor de agentes en desuso y sus dependencias exclusivas de desarrollo.

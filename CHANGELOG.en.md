@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Updated dependencies with known security advisories (Express and its `proxy-addr`, `body-parser` and `qs` dependencies; Multer; Sharp/libvips; Vite, Vitest, jsdom/undici, esbuild and source-map-js for development). `pnpm audit` reports no known vulnerabilities.
+
 ### Maintenance
 
 - Removed the discontinued agent runner and its exclusive development dependencies.
