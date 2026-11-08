@@ -169,7 +169,13 @@ describe('TypeScript migration toolchain guardrails', () => {
     expect(dockerfile).toContain('RUN pnpm run build && pnpm prune --prod');
     expect(dockerfile).toContain('COPY --from=build /app/node_modules ./node_modules');
     expect(dockerfile).toContain('COPY --from=build /app/dist ./dist');
-    expect(dockerfile).toContain('CMD ["pnpm", "run", "start"]');
+    // The runtime starts Node directly: corepack would download pnpm on every boot (fails offline)
+    // and an intermediate package-manager process would swallow SIGTERM.
+    const runtimeStage = dockerfile.slice(dockerfile.indexOf('AS runtime'));
+    expect(runtimeStage).toContain('CMD ["node", "dist/server/start.js"]');
+    expect(runtimeStage).not.toMatch(/corepack|pnpm/);
+    // Keep the container command identical to the documented start script.
+    expect(readJson<PackageJson>('package.json').scripts.start).toBe('node dist/server/start.js');
     expect(dockerfile).not.toMatch(/^RUN npm\b/m);
     expect(dockerfile).not.toContain('CMD ["npm"');
     expect(dockerfile).not.toContain('COPY --from=build /app/data ./data');

@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Offline Docker start** — the image starts Node directly instead of `pnpm run start`; it no longer downloads pnpm through corepack on every boot, so the container works without internet access.
+- **Graceful shutdown** — the server handles SIGTERM/SIGINT: it stops accepting connections, finishes in-flight requests and closes SQLite before exiting, instead of waiting for Docker to kill it after 10 seconds.
 - **Consistent HTTP responses** — unknown API routes return a JSON 404 instead of the application page; malformed JSON returns 400 and an oversized body or upload returns 413, with translated messages instead of internal 500 errors.
 - **Caching across upgrades** — content-hashed build assets are cached as immutable and the application page is always revalidated, so a new deployment does not leave the browser with stale chunk names. A missing chunk returns 404 instead of HTML.
 - **Installs under hidden folders** — the application and cached covers are served correctly even when the install or data path is below a hidden directory (for example `~/.local/...`).
