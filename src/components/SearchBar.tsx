@@ -16,7 +16,7 @@ function SearchBar({ value, onChange }: { value: string; onChange: (value: strin
         className="w-full bg-transparent text-slate-100 outline-hidden placeholder:text-slate-500"
       />
       {value ? (
-        <button type="button" onClick={() => onChange('')} className="text-slate-500 hover:text-white" aria-label={t('collection.clearSearch')}>
+        <button type="button" onClick={() => onChange('')} className="inline-flex h-6 w-6 items-center justify-center text-slate-500 hover:text-white" aria-label={t('collection.clearSearch')}>
           <Icon name="x" size={15} />
         </button>
       ) : null}

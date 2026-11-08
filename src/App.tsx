@@ -74,7 +74,7 @@ function AppLayoutFrame() {
         <div className="mt-auto space-y-3 border-t border-white/5 pt-5">
           <label className="flex items-center justify-between gap-2 rounded-xl bg-white/3 px-3 py-2 text-xs text-slate-400">
             <span className="flex items-center gap-2"><Icon name="globe" size={15} />{t('language.label')}</span>
-            <select value={locale} onChange={(event) => setLocale(event.target.value)} className="bg-transparent text-sm text-slate-100 outline-hidden">
+            <select value={locale} onChange={(event) => setLocale(event.target.value)} className="bg-transparent text-sm text-slate-100">
               <option value="es" className="bg-slate-950">{t('language.es')}</option>
               <option value="en" className="bg-slate-950">{t('language.en')}</option>
             </select>
@@ -101,7 +101,7 @@ function AppLayoutFrame() {
             value={locale}
             onChange={(event) => setLocale(event.target.value)}
             aria-label={t('language.label')}
-            className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-xs uppercase text-slate-200 outline-hidden"
+            className="rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-xs uppercase text-slate-200"
           >
             <option value="es" className="bg-slate-950">ES</option>
             <option value="en" className="bg-slate-950">EN</option>

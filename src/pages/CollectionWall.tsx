@@ -4,12 +4,14 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
 import { getErrorMessage } from '../lib/errors';
 import { useI18n } from '../lib/I18nContext';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import type { WallRelease } from '../../shared/contracts/release.js';
 import type { CollectionFilterOptions } from '../lib/types';
 
 function CollectionWall() {
   const { accountUnavailable, discogsConfigured } = useAuth();
   const { t } = useI18n();
+  useDocumentTitle(t('nav.wall'));
   const [releases, setReleases] = useState<WallRelease[]>([]);
   const [filters, setFilters] = useState<CollectionFilterOptions>({
     genres: [],

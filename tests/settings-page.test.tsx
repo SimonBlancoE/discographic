@@ -176,6 +176,22 @@ describe('Settings page', () => {
     expect(tokenInput.getAttribute('type')).toBe('password');
   });
 
+  it('renders one page h1 and password-manager hints on the change-password form', async () => {
+    const rendered = await renderSettings();
+
+    expect(Array.from(rendered.querySelectorAll('h1')).map((heading) => heading.textContent)).toEqual(['settings.title']);
+    expect(document.title).toBe('nav.settings · Discographic');
+
+    const currentPassword = getInputByLabel(rendered, 'settings.currentPassword');
+    const newPassword = getInputByLabel(rendered, 'settings.newPassword');
+    const confirmPassword = getInputByLabel(rendered, 'settings.confirmPassword');
+
+    expect(currentPassword.getAttribute('autocomplete')).toBe('current-password');
+    expect(newPassword.getAttribute('autocomplete')).toBe('new-password');
+    expect(confirmPassword.getAttribute('autocomplete')).toBe('new-password');
+    expect([currentPassword, newPassword, confirmPassword].every((input) => input.required)).toBe(true);
+  });
+
   it('refreshes account and dashboard state after resetting local data', async () => {
     const rendered = await renderSettings();
     const resetButton = getButtonByText(rendered, 'settings.reset');

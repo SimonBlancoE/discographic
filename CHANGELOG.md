@@ -15,6 +15,10 @@ y este proyecto sigue [Versionado Semantico](https://semver.org/lang/es/).
 
 ### Corregido
 
+- **Accesibilidad de la interfaz** — foco de teclado visible en campos y selectores; contraste AA del texto secundario, del enlace de salto y de las estrellas vacías; `aria-sort` en la columna ordenada; valoración por estrellas como grupo etiquetado con estado pulsado; título de pestaña y un único `h1` por página; objetivos táctiles de al menos 24×24 px.
+- **Formularios** — inicio de sesión, alta y cambio de contraseña indican `autocomplete`/`required` a los gestores de contraseñas; el marcador de nuevo usuario ya no aparece en español en la interfaz inglesa.
+- **Móvil** — las métricas de Radar ocupan dos o tres columnas en pantallas pequeñas y la tabla de usuarios se desplaza horizontalmente en lugar de recortarse.
+- **Documento** — favicon SVG real en lugar de un archivo vacío, `theme-color` y descripción; las fuentes se cargan desde `index.html` con `preconnect` en lugar de un `@import` que bloqueaba el CSS.
 - **Docker sin conexión** — la imagen arranca Node directamente en lugar de `pnpm run start`; ya no descarga pnpm mediante corepack en cada arranque, de modo que el contenedor funciona sin acceso a internet.
 - **Parada ordenada** — el servidor atiende SIGTERM/SIGINT: deja de aceptar conexiones, termina las peticiones en curso y cierra SQLite antes de salir, en lugar de esperar a que Docker lo mate a los 10 segundos.
 - **Respuestas HTTP coherentes** — las rutas de API desconocidas responden 404 en JSON en lugar de la página de la aplicación; un JSON mal formado devuelve 400 y un cuerpo o archivo demasiado grande devuelve 413, con mensajes traducidos en lugar de errores internos 500.
