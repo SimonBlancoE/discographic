@@ -16,7 +16,7 @@ const authState = vi.hoisted(() => ({
 const dashboardStatsState = vi.hoisted(() => ({
   stats: null as DashboardStats | null,
   loading: false,
-  error: null,
+  error: null as Error | null,
   refresh: vi.fn(),
 }));
 
@@ -185,6 +185,36 @@ describe('Dashboard page', () => {
     root = null;
     container?.remove();
     container = null;
+  });
+
+  it('shows a retryable error instead of "no statistics" when the dashboard fails to load', async () => {
+    dashboardStatsState.stats = null;
+    dashboardStatsState.error = new Error('offline');
+
+    const rendered = await renderDashboard();
+    const alert = requireElement(rendered.querySelector('[role="alert"]'), 'load error panel');
+    expect(alert.textContent).toContain('dashboard.loadError');
+    expect(rendered.textContent).not.toContain('dashboard.noStats');
+
+    const retry = requireElement(
+      Array.from(alert.querySelectorAll('button')).find((button) => button.textContent === 'app.errorRetry'),
+      'retry button',
+    );
+    await act(async () => {
+      retry.click();
+    });
+    expect(dashboardStatsState.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads the chart grid separately from the first paint', async () => {
+    const rendered = await renderDashboard();
+    // The greeting and stat cards render immediately; charts arrive from their own lazy chunk.
+    expect(rendered.querySelector('#welcome-title')).not.toBeNull();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await vi.waitFor(() => expect(rendered.textContent).toContain('Genres chart'));
+    expect(rendered.textContent).toContain('Growth chart');
   });
 
   it('shows a compact Wantlist summary with a link to the Wantlist page', async () => {

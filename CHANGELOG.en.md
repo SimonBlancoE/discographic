@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Visible load errors** — when Collection, Dashboard, Wantlist or a release detail fails to load, the screen shows the error with a "Try again" button instead of an empty collection, "no statistics" or "release not found". Error notices are announced immediately to screen readers.
+- **Faster Dashboard** — charts and their charting library load separately, so the greeting, figures and sync controls appear without waiting for ~350 kB of JavaScript.
+- **Collection pagination** — changing page or sort keeps the current results visible while loading (instead of a table skeleton) and scrolls back to the top of the results.
+- **Wantlist covers** — load lazily with fixed dimensions instead of downloading every full-size image at once.
 - **Interface accessibility** — visible keyboard focus on fields and selects; AA contrast for secondary text, the skip link and empty stars; `aria-sort` on the sorted column; star rating exposed as a labelled group with pressed state; per-page tab title and a single `h1`; touch targets of at least 24×24 px.
 - **Forms** — login, setup and password forms give password managers `autocomplete`/`required` hints; the new-user placeholder is no longer Spanish in the English interface.
 - **Mobile** — Radar metrics use two or three columns on small screens and the users table scrolls horizontally instead of being clipped.

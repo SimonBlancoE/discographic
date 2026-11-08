@@ -32,7 +32,8 @@ function ToastViewport({ toasts, onDismiss }: ToastViewportProps) {
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          role="status"
+          // Errors interrupt assistive technology; other notices wait for a pause.
+          role={toast.variant === 'error' ? 'alert' : 'status'}
           className={getToastClassName(toast.variant)}
         >
           <div className="flex items-start gap-3">

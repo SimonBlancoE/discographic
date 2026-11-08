@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import type { ReleaseDetail as ReleaseDetailContract } from '../../shared/contracts/release.js';
 import { ReleaseDetailSkeleton } from '../components/LoadingSkeletons';
+import LoadErrorPanel from '../components/LoadErrorPanel';
 import StarRating from '../components/StarRating';
 import CoverImage from '../components/CoverImage';
 import Icon from '../components/Icon';
@@ -17,7 +18,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useToast } from '../lib/ToastContext';
 import { applyOptimisticReleasePatch } from '../lib/releaseEdits';
 import { shouldShowReleaseListingPrice } from '../lib/releaseDetailPricing';
-import type { CollectionMeta, ReleaseTrackRow, UpdateReleasePatch } from '../lib/types';
+import type { ApiError, CollectionMeta, ReleaseTrackRow, UpdateReleasePatch } from '../lib/types';
 
 function MetaItem({ label, value }: { label: string; value: string | number | null | undefined }) {
   return (
@@ -75,6 +76,9 @@ function ReleaseDetail() {
   const [meta, setMeta] = useState<CollectionMeta | null>(null);
   const [notesDraft, setNotesDraft] = useState('');
   const [loading, setLoading] = useState(true);
+  // Only a 404 means the release does not exist; other failures are retryable load errors.
+  const [loadError, setLoadError] = useState<{ notFound: boolean; message: string } | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [sharing, setSharing] = useState(false);
   const shareCardRef = useRef<HTMLDivElement | null>(null);
   useDocumentTitle(release?.title || t('nav.collection'));
@@ -83,6 +87,7 @@ function ReleaseDetail() {
     let cancelled = false;
     // Reset so an edit can never target the new id with the previous release's data.
     setRelease(null);
+    setLoadError(null);
     setLoading(true);
 
     api.getRelease(id ?? '')
@@ -94,7 +99,12 @@ function ReleaseDetail() {
       })
       .catch((error) => {
         if (!cancelled) {
-          toast.error(t('release.loadError', { error: getErrorMessage(error, t('client.networkError')) }));
+          const message = t('release.loadError', { error: getErrorMessage(error, t('client.networkError')) });
+          const notFound = (error as Partial<ApiError> | null)?.status === 404;
+          setLoadError({ notFound, message });
+          if (!notFound) {
+            toast.error(message);
+          }
         }
       })
       .finally(() => {
@@ -106,7 +116,7 @@ function ReleaseDetail() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, reloadKey]);
 
   useEffect(() => {
     api.getCollectionMeta().then(setMeta).catch(() => setMeta(null));
@@ -172,6 +182,10 @@ function ReleaseDetail() {
 
   if (loading) {
     return <ReleaseDetailSkeleton />;
+  }
+
+  if (loadError && !loadError.notFound) {
+    return <LoadErrorPanel message={loadError.message} onRetry={() => setReloadKey((key) => key + 1)} />;
   }
 
   if (!release) {

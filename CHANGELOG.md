@@ -15,6 +15,10 @@ y este proyecto sigue [Versionado Semantico](https://semver.org/lang/es/).
 
 ### Corregido
 
+- **Errores de carga visibles** — si fallan Colección, Dashboard, Wantlist o el detalle de un disco, la pantalla muestra el error con un botón «Reintentar» en lugar de una colección vacía, «sin estadísticas» o «disco no encontrado». Los avisos de error se anuncian de inmediato a los lectores de pantalla.
+- **Dashboard más rápido** — los gráficos y la librería que los dibuja se cargan aparte, así que el saludo, las cifras y la sincronización aparecen sin esperar ~350 kB de JavaScript.
+- **Paginación de Colección** — al cambiar de página u orden se mantienen los resultados actuales mientras carga (en vez de un esqueleto de tabla) y la vista vuelve al inicio de los resultados.
+- **Portadas de la Wantlist** — se cargan de forma diferida y con dimensiones fijas, en lugar de descargar a la vez todas las imágenes a tamaño completo.
 - **Accesibilidad de la interfaz** — foco de teclado visible en campos y selectores; contraste AA del texto secundario, del enlace de salto y de las estrellas vacías; `aria-sort` en la columna ordenada; valoración por estrellas como grupo etiquetado con estado pulsado; título de pestaña y un único `h1` por página; objetivos táctiles de al menos 24×24 px.
 - **Formularios** — inicio de sesión, alta y cambio de contraseña indican `autocomplete`/`required` a los gestores de contraseñas; el marcador de nuevo usuario ya no aparece en español en la interfaz inglesa.
 - **Móvil** — las métricas de Radar ocupan dos o tres columnas en pantallas pequeñas y la tabla de usuarios se desplaza horizontalmente en lugar de recortarse.

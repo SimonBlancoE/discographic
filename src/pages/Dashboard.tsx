@@ -1,19 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { DashboardRadarSummary, DashboardStats, NamedCountRow } from '../../shared/contracts/dashboardStats.js';
 import ConfettiBurst from '../components/ConfettiBurst';
 import AchievementsPanel from '../components/AchievementsPanel';
 import { DashboardSkeleton } from '../components/LoadingSkeletons';
+import LoadErrorPanel from '../components/LoadErrorPanel';
 import RandomReleaseCard from '../components/RandomReleaseCard';
 import CommunityPanel from '../components/CommunityPanel';
 import ConditionBreakdown from '../components/ConditionBreakdown';
-import CollectionValuePanel from '../components/CollectionValuePanel';
-import StylesChart from '../components/charts/StylesChart';
-import DecadeChart from '../components/charts/DecadeChart';
-import FormatChart from '../components/charts/FormatChart';
-import GenreChart from '../components/charts/GenreChart';
-import GrowthChart from '../components/charts/GrowthChart';
-import LabelChart from '../components/charts/LabelChart';
 import SyncButton from '../components/SyncButton';
 import { buildAchievements } from '../lib/achievements';
 import { useAuth } from '../lib/AuthContext';
@@ -22,6 +16,23 @@ import { formatCurrency, formatDate, formatNumber } from '../lib/format';
 import { useI18n } from '../lib/I18nContext';
 import { useToast } from '../lib/ToastContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+
+// Both modules pull in the charting library; loading them separately keeps the first paint light.
+const DashboardCharts = lazy(() => import('../components/DashboardCharts'));
+const CollectionValuePanel = lazy(() => import('../components/CollectionValuePanel'));
+
+function ChartsFallback({ panels, className }: { panels: number; className: string }) {
+  return (
+    <section className={className} aria-hidden="true">
+      {Array.from({ length: panels }).map((_, index) => (
+        <div key={index} className="glass-panel space-y-4 p-5">
+          <div className="skeleton-shimmer h-6 w-40 rounded-3xl" />
+          <div className="skeleton-shimmer h-64 w-full rounded-2xl" />
+        </div>
+      ))}
+    </section>
+  );
+}
 
 const MILESTONES = [100, 500, 1000, 2500, 5000];
 const RADAR_SUMMARY_METRICS = [
@@ -121,24 +132,6 @@ function StatCard({ label, value, detail }: { label: string; value: string; deta
       <p className="mt-2 truncate font-display text-2xl text-white @[14rem]:text-3xl" title={value}>{value}</p>
       {detail ? <p className="mt-1 truncate text-sm text-slate-400" title={detail}>{detail}</p> : null}
     </div>
-  );
-}
-
-function ChartCard({ title, description, hint, children }: {
-  title: string;
-  description: string;
-  hint?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section className="glass-panel min-w-0 p-5">
-      <div className="mb-4">
-        <h3 className="font-display text-xl text-slate-50">{title}</h3>
-        <p className="mt-1 text-sm text-slate-400">{description}</p>
-        {hint ? <p className="mt-2 text-xs text-slate-500">{hint}</p> : null}
-      </div>
-      {children}
-    </section>
   );
 }
 
@@ -368,6 +361,10 @@ function Dashboard() {
     return <DashboardSkeleton />;
   }
 
+  if (!stats && error) {
+    return <LoadErrorPanel message={t('dashboard.loadError', { error: error.message })} onRetry={() => { void refresh(); }} />;
+  }
+
   if (!stats) {
     return <div className="glass-panel p-10 text-center text-slate-300">{t('dashboard.noStats')}</div>;
   }
@@ -386,20 +383,17 @@ function Dashboard() {
         {statCards.map((card) => <StatCard key={card.label} {...card} />)}
       </section>
 
-      <CollectionValuePanel value={stats.collectionValue} onUpdated={() => { void refresh(); }} />
+      <Suspense fallback={<ChartsFallback panels={1} className="grid" />}>
+        <CollectionValuePanel value={stats.collectionValue} onUpdated={() => { void refresh(); }} />
+      </Suspense>
 
       <CommunityPanel community={stats.community} onUpdated={() => { void refresh(); }} />
 
       <ConditionBreakdown conditions={stats.conditions} folders={stats.folders} />
 
-      <section className="grid gap-6 xl:grid-cols-2">
-        <ChartCard title={t('dashboard.genres')} description={t('dashboard.genresDesc')} hint={t('dashboard.tapHint')}><GenreChart data={stats.genres} onSelect={(value) => openCollectionFilter('genre', value)} /></ChartCard>
-        <ChartCard title={t('dashboard.decadesTitle')} description={t('dashboard.decadesDesc')}><DecadeChart data={stats.decades} /></ChartCard>
-        <ChartCard title={t('dashboard.formatsTitle')} description={t('dashboard.formatsDesc')}><FormatChart data={stats.formats} /></ChartCard>
-        <ChartCard title={t('dashboard.labelsTitle')} description={t('dashboard.labelsDesc')} hint={t('dashboard.labelHint')}><LabelChart data={stats.labels} onSelect={(value) => openCollectionFilter('label', value)} /></ChartCard>
-        <ChartCard title={t('dashboard.stylesTitle')} description={t('dashboard.stylesDesc')} hint={t('dashboard.styleHint')}><StylesChart data={stats.styles} onSelect={(value) => openCollectionFilter('style', value)} /></ChartCard>
-        <ChartCard title={t('dashboard.growthTitle')} description={t('dashboard.growthDesc')}><GrowthChart data={stats.growth} /></ChartCard>
-      </section>
+      <Suspense fallback={<ChartsFallback panels={6} className="grid gap-6 xl:grid-cols-2" />}>
+        <DashboardCharts stats={stats} onFilter={openCollectionFilter} />
+      </Suspense>
 
       <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
         <div className="glass-panel p-5">
