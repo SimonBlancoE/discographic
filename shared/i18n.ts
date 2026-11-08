@@ -750,7 +750,11 @@ const rawMessages = {
     'backend.media.releaseNotFound': 'Disco no encontrado',
     'backend.media.noCovers': 'No hay portadas en la colección',
     'backend.media.tapeteFailed': 'No se pudo generar el mosaico continuo: {error}',
-    'backend.server.internal': 'Error interno del servidor'
+    'backend.server.internal': 'Error interno del servidor',
+    'backend.server.notFound': 'Ruta de API no encontrada',
+    'backend.server.invalidJson': 'El cuerpo de la petición no es JSON válido',
+    'backend.server.payloadTooLarge': 'La petición es demasiado grande',
+    'backend.server.badRequest': 'Petición no válida'
   },
   en: {
     'app.name': 'Discographic',
@@ -1495,7 +1499,11 @@ const rawMessages = {
     'backend.media.releaseNotFound': 'Release not found',
     'backend.media.noCovers': 'There are no covers in the collection',
     'backend.media.tapeteFailed': 'Unable to generate the mat: {error}',
-    'backend.server.internal': 'Internal server error'
+    'backend.server.internal': 'Internal server error',
+    'backend.server.notFound': 'API route not found',
+    'backend.server.invalidJson': 'The request body is not valid JSON',
+    'backend.server.payloadTooLarge': 'The request is too large',
+    'backend.server.badRequest': 'Invalid request'
   }
 } as const;
 
