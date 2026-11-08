@@ -14,6 +14,7 @@ import radarRouter from './routes/radar.js';
 import statsRouter from './routes/stats.js';
 import syncRouter from './routes/sync.js';
 import { resolveRuntimePaths } from './runtimePaths.js';
+import { installGracefulShutdown } from './gracefulShutdown.js';
 import { resolveSessionSecret, resolveTrustProxy, securityHeaders } from './middleware/security.js';
 import { apiNotFound, errorHandler, sendSpaShell, staticAssetOptions } from './middleware/httpBoundary.js';
 import { resolveLocale, translate } from '../shared/i18n.js';
@@ -90,6 +91,7 @@ if (existsSync(distDir)) {
 
 app.use(errorHandler);
 
-app.listen(port, () => {
+const server = app.listen(port, () => {
   console.log(`Discographic listening on http://localhost:${port}`);
 });
+installGracefulShutdown({ server, db });

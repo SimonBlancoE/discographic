@@ -15,6 +15,8 @@ y este proyecto sigue [Versionado Semantico](https://semver.org/lang/es/).
 
 ### Corregido
 
+- **Docker sin conexión** — la imagen arranca Node directamente en lugar de `pnpm run start`; ya no descarga pnpm mediante corepack en cada arranque, de modo que el contenedor funciona sin acceso a internet.
+- **Parada ordenada** — el servidor atiende SIGTERM/SIGINT: deja de aceptar conexiones, termina las peticiones en curso y cierra SQLite antes de salir, en lugar de esperar a que Docker lo mate a los 10 segundos.
 - **Respuestas HTTP coherentes** — las rutas de API desconocidas responden 404 en JSON en lugar de la página de la aplicación; un JSON mal formado devuelve 400 y un cuerpo o archivo demasiado grande devuelve 413, con mensajes traducidos en lugar de errores internos 500.
 - **Caché tras actualizar** — los recursos con hash de la compilación se cachean como inmutables y la página de la aplicación siempre se revalida, de modo que un despliegue nuevo no deja al navegador con nombres de fragmentos antiguos. Un fragmento inexistente responde 404 en vez de HTML.
 - **Instalaciones en carpetas ocultas** — la aplicación y las portadas en caché se sirven correctamente aunque la ruta de instalación o de datos esté bajo un directorio oculto (por ejemplo `~/.local/...`).
