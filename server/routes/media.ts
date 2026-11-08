@@ -62,7 +62,8 @@ router.get('/cover/:id', async (req, res) => {
     });
 
     res.setHeader('Cache-Control', 'public, max-age=604800');
-    return res.sendFile(cachePath);
+    // The path is built from validated ids; allow a data directory below a hidden folder.
+    return res.sendFile(cachePath, { dotfiles: 'allow' });
   } catch (error) {
     return res.status(404).json({ error: errorMessage(error) });
   }
