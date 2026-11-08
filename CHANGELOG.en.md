@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Interface accessibility** — visible keyboard focus on fields and selects; AA contrast for secondary text, the skip link and empty stars; `aria-sort` on the sorted column; star rating exposed as a labelled group with pressed state; per-page tab title and a single `h1`; touch targets of at least 24×24 px.
+- **Forms** — login, setup and password forms give password managers `autocomplete`/`required` hints; the new-user placeholder is no longer Spanish in the English interface.
+- **Mobile** — Radar metrics use two or three columns on small screens and the users table scrolls horizontally instead of being clipped.
+- **Document** — a real SVG favicon instead of an empty file, `theme-color` and description; fonts load from `index.html` with `preconnect` instead of a render-blocking CSS `@import`.
 - **Offline Docker start** — the image starts Node directly instead of `pnpm run start`; it no longer downloads pnpm through corepack on every boot, so the container works without internet access.
 - **Graceful shutdown** — the server handles SIGTERM/SIGINT: it stops accepting connections, finishes in-flight requests and closes SQLite before exiting, instead of waiting for Docker to kill it after 10 seconds.
 - **Consistent HTTP responses** — unknown API routes return a JSON 404 instead of the application page; malformed JSON returns 400 and an oversized body or upload returns 413, with translated messages instead of internal 500 errors.

@@ -341,7 +341,7 @@ function Dashboard() {
     return (
       <section className="glass-panel p-8 text-center">
         <p className="text-sm uppercase tracking-[0.14em] text-brand-200">{t('settings.accountTitle')}</p>
-        <h2 className="mt-3 font-display text-4xl text-white">{t('dashboard.accountUnavailableTitle')}</h2>
+        <h1 className="mt-3 font-display text-4xl text-white">{t('dashboard.accountUnavailableTitle')}</h1>
         <p className="mx-auto mt-3 max-w-xl text-sm text-slate-400">
           {t('dashboard.accountUnavailableBody')}
         </p>
@@ -354,7 +354,7 @@ function Dashboard() {
     return (
       <section className="glass-panel p-8 text-center">
          <p className="text-sm uppercase tracking-[0.14em] text-brand-200">{t('settings.accountTitle')}</p>
-         <h2 className="mt-3 font-display text-4xl text-white">{t('dashboard.configureTitle')}</h2>
+         <h1 className="mt-3 font-display text-4xl text-white">{t('dashboard.configureTitle')}</h1>
          <p className="mx-auto mt-3 max-w-xl text-sm text-slate-400">
            {t('dashboard.configureBody')}
          </p>
