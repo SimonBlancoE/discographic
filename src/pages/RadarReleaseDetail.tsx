@@ -8,6 +8,7 @@ import {
 } from '../../shared/contracts/radar.js';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/I18nContext';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import {
   RADAR_MINIMUM_CONDITION_OPTIONS,
   RADAR_PRIORITY_OPTIONS,
@@ -139,6 +140,7 @@ function RadarReleaseDetail() {
   const [saveFailed, setSaveFailed] = useState(false);
   const savedDraft = release ? createRadarReleaseDraft(release) : null;
   const hasUnsavedChanges = Boolean(draft && savedDraft && !areRadarReleaseDraftsEqual(draft, savedDraft));
+  useDocumentTitle(release ? `${release.artist} - ${release.title}` : t('nav.radar'));
 
   useUnsavedRadarChangesWarning(hasUnsavedChanges, t('radar.unsavedChangesConfirm'));
 
@@ -265,7 +267,7 @@ function RadarReleaseDetail() {
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div className="space-y-3">
             <div>
-              <p className="font-display text-3xl text-white">{release.artist} - {release.title}</p>
+              <h1 className="font-display text-3xl text-white">{release.artist} - {release.title}</h1>
               <p className="mt-2 text-sm text-slate-300">#{release.release_id}{release.year ? ` • ${release.year}` : ''}</p>
             </div>
             {getCollectionLink(release, collectionMatch, t)}

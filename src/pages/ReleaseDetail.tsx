@@ -13,6 +13,7 @@ import { useAuth } from '../lib/AuthContext';
 import { getErrorMessage } from '../lib/errors';
 import { formatCompactNumber, formatCurrency, formatDate, joinNames } from '../lib/format';
 import { useI18n } from '../lib/I18nContext';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useToast } from '../lib/ToastContext';
 import { applyOptimisticReleasePatch } from '../lib/releaseEdits';
 import { shouldShowReleaseListingPrice } from '../lib/releaseDetailPricing';
@@ -76,6 +77,7 @@ function ReleaseDetail() {
   const [loading, setLoading] = useState(true);
   const [sharing, setSharing] = useState(false);
   const shareCardRef = useRef<HTMLDivElement | null>(null);
+  useDocumentTitle(release?.title || t('nav.collection'));
 
   useEffect(() => {
     let cancelled = false;
@@ -200,7 +202,7 @@ function ReleaseDetail() {
 
             <div className="@container min-w-0">
               <p className="page-eyebrow">{t('release.eyebrow')}</p>
-              <h2 className="mt-2 font-display text-3xl font-semibold leading-tight text-white sm:text-4xl">{release.title}</h2>
+              <h1 className="mt-2 font-display text-3xl font-semibold leading-tight text-white sm:text-4xl">{release.title}</h1>
               <p className="mt-2 text-lg text-slate-300">{release.artist}</p>
 
               <div className="mt-4 flex flex-wrap gap-2">

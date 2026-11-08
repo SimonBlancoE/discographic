@@ -98,7 +98,7 @@ function CoverWall({ releases, filters: availableFilters }: { releases: WallRele
       <section className="glass-panel flex flex-col gap-4 p-5 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <p className="text-sm uppercase tracking-[0.14em] text-brand-200">{t('wall.eyebrow')}</p>
-          <h2 className="mt-2 font-display text-4xl text-white">{t('wall.title')}</h2>
+          <h1 className="mt-2 font-display text-4xl text-white">{t('wall.title')}</h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-400">{t('wall.subtitle')}</p>
         </div>
 
@@ -113,7 +113,7 @@ function CoverWall({ releases, filters: availableFilters }: { releases: WallRele
           </label>
           <label className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-300">
             <span>{t('wall.quality')}</span>
-            <select value={exportQuality} onChange={(event) => setExportQuality(event.target.value as ExportQuality)} className="bg-transparent outline-hidden">
+            <select value={exportQuality} onChange={(event) => setExportQuality(event.target.value as ExportQuality)} className="bg-transparent">
               {Object.entries(QUALITY_PRESETS).map(([key, preset]) => (
                  <option key={key} value={key} className="bg-slate-950 text-slate-100">{t(preset.labelKey)}</option>
                ))}
@@ -142,7 +142,7 @@ function CoverWall({ releases, filters: availableFilters }: { releases: WallRele
       ) : null}
 
       <div className="glass-panel p-4">
-        <label className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-300">
+        <label className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-300 focus-within:border-brand-300/60 focus-within:ring-2 focus-within:ring-brand-300/30">
           <span>{t('wall.search')}</span>
           <input value={filters.search} onChange={(event) => handleFilterChange('search', event.target.value)} placeholder={t('wall.searchArtistTitle')} className="w-full bg-transparent outline-hidden placeholder:text-slate-500" />
         </label>

@@ -18,6 +18,7 @@ import { formatNumber } from '../lib/format';
 import { useI18n } from '../lib/I18nContext';
 import { useToast } from '../lib/ToastContext';
 import { applyOptimisticReleasePatch } from '../lib/releaseEdits';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { COLLECTION_FILTER_KEYS, createCollectionFilters, getActiveCollectionFilters, UNGRADED_CONDITION } from '../../shared/collectionFilters.js';
 import type { CollectionFilters } from '../../shared/collectionFilters.js';
 import type { CollectionRelease } from '../../shared/contracts/release.js';
@@ -95,6 +96,7 @@ function createSavedViewId(name: string, existingViews: CollectionSavedView[]): 
 function Collection() {
   const { accountUnavailable, discogsConfigured, currency, setCurrencyPreference } = useAuth();
   const { t } = useI18n();
+  useDocumentTitle(t('nav.collection'));
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialSort = readSort(searchParams);
@@ -432,7 +434,7 @@ function Collection() {
       <header className="page-header">
         <div>
           <p className="page-eyebrow">{t('collection.eyebrow')}</p>
-          <h2 className="page-title">{t('collection.title')}</h2>
+          <h1 className="page-title">{t('collection.title')}</h1>
           <p className="mt-1.5 text-sm text-slate-400">
             {totalLabel} {activeFilterCount ? t('collection.activeFilters', { count: formatNumber(activeFilterCount) }) : t('collection.noFilters')}
           </p>
@@ -443,7 +445,7 @@ function Collection() {
             <select
               value={displayCurrency}
               onChange={(event) => handleCurrencyChange(event.target.value as Currency)}
-              className="bg-transparent text-sm text-slate-100 outline-hidden"
+              className="bg-transparent text-sm text-slate-100"
             >
               {SUPPORTED_CURRENCIES.map((option) => (
                 <option key={option} value={option} className="bg-slate-950 text-slate-100">
@@ -507,7 +509,7 @@ function Collection() {
             <select
               value={sortBy}
               onChange={(event) => handleSortSelect(event.target.value as TableSortColumn)}
-              className="bg-transparent text-slate-100 outline-hidden"
+              className="bg-transparent text-slate-100"
             >
               {SORT_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value} className="bg-slate-950">{t(option.labelKey)}</option>

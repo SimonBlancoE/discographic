@@ -79,9 +79,17 @@ function SortButton({ label, column, sortBy, sortOrder, onSort }: {
   return (
     <button type="button" onClick={() => onSort(column)} className={`flex items-center gap-1 ${active ? 'text-brand-200' : 'text-slate-300'}`}>
       <span>{label}</span>
-      <span>{getSortIndicator(active, sortOrder)}</span>
+      <span aria-hidden="true">{getSortIndicator(active, sortOrder)}</span>
     </button>
   );
+}
+
+function getAriaSort(sortColumn: string | undefined, sortBy: TableSortColumn, sortOrder: SortOrder): 'ascending' | 'descending' | undefined {
+  if (!sortColumn || sortColumn !== sortBy) {
+    return undefined;
+  }
+
+  return sortOrder === 'asc' ? 'ascending' : 'descending';
 }
 
 function MarketplaceValue({ release, currency, t }: { release: CollectionRelease; currency: Currency; t: Translate }) {
@@ -224,7 +232,7 @@ function CollectionTable({
           <thead className="border-b border-white/5 bg-white/2 text-xs uppercase tracking-[0.12em] text-slate-400">
             <tr>
               {activeColumns.map((col) => (
-                <th key={col.id} scope="col" className="whitespace-nowrap px-4 py-3 font-medium">
+                <th key={col.id} scope="col" aria-sort={getAriaSort(col.sortColumn, sortBy, sortOrder)} className="whitespace-nowrap px-4 py-3 font-medium">
                   {RENDERERS[col.id].header(t, sortProps)}
                 </th>
               ))}

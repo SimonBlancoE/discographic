@@ -21,6 +21,7 @@ import { useDashboardStats } from '../lib/DashboardStatsContext';
 import { formatCurrency, formatDate, formatNumber } from '../lib/format';
 import { useI18n } from '../lib/I18nContext';
 import { useToast } from '../lib/ToastContext';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
 const MILESTONES = [100, 500, 1000, 2500, 5000];
 const RADAR_SUMMARY_METRICS = [
@@ -76,9 +77,9 @@ function WelcomePanel({ stats }: { stats: DashboardStats }) {
         <p className="text-sm text-slate-400">
           {t(greetingKey(), { name: user?.username || '' })}
         </p>
-        <h2 id="welcome-title" className="mt-2 font-display text-3xl font-semibold leading-tight text-white sm:text-4xl">
+        <h1 id="welcome-title" className="mt-2 font-display text-3xl font-semibold leading-tight text-white sm:text-4xl">
           {t('dashboard.welcomeHeadline', { count: formatNumber(stats.totals.total_records || 0) })}
-        </h2>
+        </h1>
         {topGenre && decades.length ? (
           <p className="mt-3 text-base text-slate-300">
             {t('dashboard.welcomeSummary', { genre: topGenre, from: decades[0], to: decades[decades.length - 1] })}
@@ -247,6 +248,7 @@ function Dashboard() {
   const [milestoneLabel, setMilestoneLabel] = useState('');
   const milestoneTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shownErrorRef = useRef('');
+  useDocumentTitle(t('nav.dashboard'));
 
   function openCollectionFilter(key: string, value: string) {
     if (!value) {

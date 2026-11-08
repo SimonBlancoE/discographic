@@ -16,7 +16,7 @@ function StarRating({
   const [hover, setHover] = useState(0);
 
   return (
-    <div className={`flex ${compact ? 'gap-0.5' : 'gap-1'}`}>
+    <div role="group" aria-label={t('collection.rating')} className={`flex ${compact ? 'gap-0.5' : 'gap-1'}`}>
       {[1, 2, 3, 4, 5].map((star) => {
         const active = star <= (hover || value);
         return (
@@ -26,11 +26,14 @@ function StarRating({
             disabled={readonly}
             onMouseEnter={() => !readonly && setHover(star)}
             onMouseLeave={() => !readonly && setHover(0)}
+            onFocus={() => !readonly && setHover(star)}
+            onBlur={() => !readonly && setHover(0)}
             onClick={() => onChange?.(star)}
-            className={`transition ${readonly ? 'cursor-default' : 'hover:scale-110'} ${compact ? 'text-lg' : 'text-xl'}`}
-            aria-label={`${star} ${t('collection.rating')}`}
+            className={`transition ${readonly ? 'cursor-default' : 'hover:scale-110'} ${compact ? 'min-h-6 min-w-6 text-lg' : 'text-xl'}`}
+            aria-label={t('collection.ratingValue', { value: star })}
+            aria-pressed={star <= value}
           >
-            <span className={active ? 'text-amber-300' : 'text-slate-600'}>{active ? '★' : '☆'}</span>
+            <span aria-hidden="true" className={active ? 'text-amber-300' : 'text-slate-500'}>{active ? '★' : '☆'}</span>
           </button>
         );
       })}

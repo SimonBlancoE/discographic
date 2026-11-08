@@ -16,6 +16,7 @@ import { getErrorMessage } from '../lib/errors';
 import { formatCurrency, formatDate } from '../lib/format';
 import { useI18n } from '../lib/I18nContext';
 import { api } from '../lib/api';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import {
   getRadarCollectionMatchLabelKey,
   getRadarStateLabelKeys,
@@ -223,7 +224,7 @@ function RadarFilterPanel({
         </p>
       </div>
 
-      <div className="grid gap-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         {RADAR_PRIMARY_METRICS.map(({ id, labelKey }) => {
           const selected = id === selectedFilter;
           const buttonClassName = selected
@@ -238,10 +239,10 @@ function RadarFilterPanel({
               data-radar-metric={id}
               aria-pressed={selected}
               onClick={() => onFilterChange(id)}
-              className={`min-h-28 rounded-3xl border p-4 text-left transition ${buttonClassName}`}
+              className={`min-h-0 rounded-3xl border p-3 text-left transition sm:min-h-28 sm:p-4 ${buttonClassName}`}
             >
               <p className="text-xs uppercase leading-5 tracking-[0.14em] text-slate-400">{t(labelKey)}</p>
-              <p className="mt-4 font-display text-4xl text-white">{metricCounts[id]}</p>
+              <p className="mt-4 font-display text-3xl text-white sm:text-4xl">{metricCounts[id]}</p>
             </button>
           );
         })}
@@ -481,6 +482,7 @@ function renderRadarContent({
 function Radar() {
   const { accountUnavailable, capabilities } = useAuth();
   const { t } = useI18n();
+  useDocumentTitle(t('nav.radar'));
   const importSectionRef = useRef<HTMLElement | null>(null);
   const importHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const [radar, setRadar] = useState(createEmptyRadarResponse);
@@ -669,7 +671,7 @@ function Radar() {
       <section className="glass-panel mx-auto max-w-3xl space-y-5 p-8 text-center">
         <p className="text-sm uppercase tracking-[0.14em] text-brand-200">{t('radar.eyebrow')}</p>
         <div className="space-y-3">
-          <h2 className="font-display text-4xl text-white">{t('radar.blockedTitle')}</h2>
+          <h1 className="font-display text-4xl text-white">{t('radar.blockedTitle')}</h1>
           <p className="text-base text-slate-300">{t('radar.blockedBody')}</p>
         </div>
         <div>
@@ -684,7 +686,7 @@ function Radar() {
   return (
     <section className="glass-panel mx-auto max-w-5xl space-y-6 p-8">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <p className="text-sm uppercase tracking-[0.14em] text-brand-200">{t('radar.eyebrow')}</p>
+        <h1 className="text-sm uppercase tracking-[0.14em] text-brand-200">{t('radar.eyebrow')}</h1>
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"

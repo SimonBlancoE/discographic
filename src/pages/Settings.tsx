@@ -4,6 +4,7 @@ import { useAuth } from '../lib/AuthContext';
 import { useDashboardStats } from '../lib/DashboardStatsContext';
 import { getErrorMessage } from '../lib/errors';
 import { useI18n } from '../lib/I18nContext';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { formatDate } from '../lib/format';
 import { useToast } from '../lib/ToastContext';
 import type { NormalizedUser } from '../../shared/contracts/account.js';
@@ -110,7 +111,7 @@ function AdminPanel() {
         <p className="mt-1 text-sm text-slate-400">{t('settings.adminSubtitle')}</p>
       </div>
 
-      <div className="overflow-hidden rounded-3xl border border-white/5">
+      <div className="overflow-x-auto rounded-3xl border border-white/5">
         <table className="min-w-full text-left text-sm">
           <thead className="bg-slate-900/80 text-slate-400">
             <tr>
@@ -161,11 +162,11 @@ function AdminPanel() {
                       <form onSubmit={(event) => handleResetPassword(event, user)} className="grid gap-3 md:grid-cols-[1fr_1fr_auto_auto] md:items-end">
                         <label className="space-y-1 text-sm text-slate-300">
                           <span>{t('settings.newPassword')}</span>
-                          <input type="password" value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} placeholder={t('settings.passwordMin')} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
+                          <input type="password" name="new-password" autoComplete="new-password" required value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} placeholder={t('settings.passwordMin')} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
                         </label>
                         <label className="space-y-1 text-sm text-slate-300">
                           <span>{t('settings.confirmPassword')}</span>
-                          <input type="password" value={resetPasswordConfirm} onChange={(e) => setResetPasswordConfirm(e.target.value)} placeholder={t('settings.passwordMin')} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
+                          <input type="password" name="confirm-password" autoComplete="new-password" required value={resetPasswordConfirm} onChange={(e) => setResetPasswordConfirm(e.target.value)} placeholder={t('settings.passwordMin')} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
                         </label>
                         <button type="submit" disabled={resetting} className="primary-button disabled:opacity-60">
                           {resetting ? t('settings.changingPassword') : t('settings.resetPassword')}
@@ -186,11 +187,11 @@ function AdminPanel() {
       <form onSubmit={handleCreate} className="flex flex-col gap-3 rounded-2xl border border-white/5 bg-white/5 p-4 sm:flex-row sm:items-end">
         <label className="flex-1 space-y-1 text-sm text-slate-300">
           <span>{t('settings.newUser')}</span>
-          <input value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="nombre" className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
+          <input name="username" autoComplete="username" required value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder={t('settings.newUserPlaceholder')} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
         </label>
         <label className="flex-1 space-y-1 text-sm text-slate-300">
           <span>{t('login.password')}</span>
-          <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={t('settings.passwordMin')} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
+          <input type="password" name="new-password" autoComplete="new-password" required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={t('settings.passwordMin')} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
         </label>
         <button type="submit" disabled={creating} className="primary-button disabled:opacity-60">
           {creating ? t('settings.creatingUser') : t('settings.createUser')}
@@ -246,17 +247,17 @@ function PasswordPanel() {
 
       <label className="block space-y-2 text-sm text-slate-300">
         <span>{t('settings.currentPassword')}</span>
-        <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
+        <input type="password" name="current-password" autoComplete="current-password" required value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
       </label>
 
       <label className="block space-y-2 text-sm text-slate-300">
         <span>{t('settings.newPassword')}</span>
-        <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={t('settings.passwordMin')} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
+        <input type="password" name="new-password" autoComplete="new-password" required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder={t('settings.passwordMin')} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
       </label>
 
       <label className="block space-y-2 text-sm text-slate-300">
         <span>{t('settings.confirmPassword')}</span>
-        <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder={t('settings.passwordMin')} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
+        <input type="password" name="confirm-password" autoComplete="new-password" required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder={t('settings.passwordMin')} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
       </label>
 
       {error && <div className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</div>}
@@ -272,6 +273,7 @@ function Settings() {
   const toast = useToast();
   const { t } = useI18n();
   const { logout, refreshAccount, isAdmin } = useAuth();
+  useDocumentTitle(t('nav.settings'));
   const { refresh: refreshDashboardStats } = useDashboardStats();
   const [discogsUsername, setDiscogsUsername] = useState('');
   const [newToken, setNewToken] = useState('');
@@ -330,7 +332,7 @@ function Settings() {
     <div className="space-y-6">
       <section className="glass-panel p-6">
         <p className="text-sm uppercase tracking-[0.14em] text-brand-200">{t('nav.settings')}</p>
-        <h2 className="mt-2 font-display text-4xl text-white">{t('settings.title')}</h2>
+        <h1 className="mt-2 font-display text-4xl text-white">{t('settings.title')}</h1>
         <p className="mt-2 text-sm text-slate-400">{t('settings.subtitle')}</p>
       </section>
 
