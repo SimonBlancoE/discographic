@@ -167,10 +167,18 @@ describe('index.html and global styles', () => {
     expect(html).not.toContain('bg-dark-bg');
   });
 
-  it('loads Google Fonts from index.html instead of a CSS @import', () => {
-    expect(html).toContain('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin');
-    expect(html).toContain('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk');
-    expect(css).not.toContain('fonts.googleapis.com');
+  it('preloads both original typefaces locally and ships their licenses without an external stylesheet', () => {
+    const faces = readRepoFile('src/fonts.css');
+    for (const font of ['outfit', 'space-grotesk']) {
+      expect(html).toContain(`rel="preload" href="/fonts/${font}-latin.woff2" as="font" type="font/woff2" crossorigin`);
+      expect(faces).toContain(`/fonts/${font}-latin.woff2`);
+      expect(readRepoFile(`public/fonts/${font}-LICENSE.txt`)).toContain('SIL Open Font License');
+    }
+    for (const [, url] of faces.matchAll(/url\(([^)]+)\)/g)) {
+      expect(readRepoFile(`public${url}`).slice(0, 4)).toBe('wOF2');
+    }
+    expect(html + css + faces).not.toMatch(/fonts\.(?:googleapis|gstatic)\.com/);
+    expect(css).toContain("@import './fonts.css';");
     expect(css.trimStart().startsWith("@import 'tailwindcss';")).toBe(true);
   });
 
