@@ -667,6 +667,33 @@ describe('Radar page', () => {
     expect(text).toContain('New Artist');
   });
 
+  it('pauses repeated status failures and resumes without starting another update', async () => {
+    vi.useFakeTimers();
+    authState.capabilities.canUseRadar = true;
+    const run = { phase: 'syncing', isRunning: true, wantlist: { totalFetched: 0 } };
+    getRadarStatus
+      .mockResolvedValueOnce(run)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ...run, isRunning: false, phase: 'completed' });
+    try {
+      const rendered = await renderRadar();
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(getRadarStatus).toHaveBeenCalledTimes(4);
+      const retry = rendered.querySelector<HTMLButtonElement>('[role="alert"] button');
+      expect(retry?.textContent).toBe('app.errorRetry');
+      await act(async () => retry?.click());
+      expect(getRadarStatus).toHaveBeenCalledTimes(5);
+      expect(getRadar).toHaveBeenCalledTimes(2);
+      expect(startRadarUpdateRun).not.toHaveBeenCalled();
+      expect(rendered.textContent).toContain(messages['radar.updatePhase.completed']);
+      expect(rendered.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('retries transient Radar update status failures while a run is active', async () => {
     vi.useFakeTimers();
     authState.capabilities.canUseRadar = true;

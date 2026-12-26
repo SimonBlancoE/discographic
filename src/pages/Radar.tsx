@@ -474,30 +474,28 @@ function Radar() {
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
+    let failures = 0;
     let timer: number | null = null;
 
     async function pollStatus() {
       let nextStatus: RadarUpdateRunStatus;
 
       try {
-        nextStatus = await api.getRadarStatus();
+        nextStatus = await api.getRadarStatus(controller.signal);
       } catch {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setUpdateStatusError(t('radar.updateStatusError'));
-          timer = window.setTimeout(pollStatus, UPDATE_POLL_MS);
+          if (++failures < 3) timer = window.setTimeout(pollStatus, UPDATE_POLL_MS);
         }
         return;
       }
 
-      if (cancelled) {
-        return;
-      }
-
+      if (controller.signal.aborted) return;
+      failures = 0;
       setUpdateStatusError('');
-      setUpdateRun(nextStatus);
-
       if (nextStatus.isRunning) {
+        setUpdateRun(nextStatus);
         timer = window.setTimeout(pollStatus, UPDATE_POLL_MS);
         return;
       }
@@ -508,12 +506,26 @@ function Radar() {
     timer = window.setTimeout(pollStatus, UPDATE_POLL_MS);
 
     return () => {
-      cancelled = true;
+      controller.abort();
       if (timer) {
         window.clearTimeout(timer);
       }
     };
   }, [accountUnavailable, capabilities.canUseRadar, updateRun.isRunning, actionBusy]);
+
+  async function retryUpdateStatus() {
+    setActionBusy(true);
+    try {
+      const current = await api.getRadarStatus();
+      setUpdateStatusError('');
+      if (updateRun.isRunning && !current.isRunning) applyRadarUpdateResult(current);
+      else setUpdateRun(current);
+    } catch {
+      setUpdateStatusError(t('radar.updateStatusError'));
+    } finally {
+      setActionBusy(false);
+    }
+  }
 
   async function handleStartUpdate() {
     initialStatus.current?.abort();
@@ -644,7 +656,13 @@ function Radar() {
               className="secondary-button disabled:opacity-50">{t('radar.updateStop')}</button>}
           </div>
         )}
-        {updateStatusError && <p role="alert" className="mt-3 text-rose-100">{updateStatusError}</p>}
+        {updateStatusError && (
+          <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 text-rose-100">
+            {updateStatusError}
+            <button type="button" onClick={retryUpdateStatus} disabled={actionBusy}
+              className="secondary-button disabled:opacity-50">{t('app.errorRetry')}</button>
+          </div>
+        )}
       </details>
 
       <RadarFilterPanel radar={radar} selectedFilter={selectedFilter} t={t} onFilterChange={filter => changeQuery({ filter })} />

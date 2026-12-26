@@ -2,9 +2,10 @@
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Collection from '../src/pages/Collection';
+import PrintCatalog from '../src/pages/PrintCatalog';
 import type { CollectionPageResponse } from '../src/lib/types';
 import type { CollectionRelease } from '../shared/contracts/release.js';
 
@@ -146,7 +147,7 @@ function typeSearch(input: HTMLInputElement, text: string) {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-async function renderCollection(path = '/collection') {
+async function renderCollection(path = '/collection', page = <Collection />) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -154,7 +155,7 @@ async function renderCollection(path = '/collection') {
   await act(async () => {
     root?.render(
       <MemoryRouter initialEntries={[path]}>
-        <Collection />
+        {page}
       </MemoryRouter>,
     );
     await Promise.resolve();
@@ -208,6 +209,42 @@ describe('Collection page', () => {
     container?.remove();
     container = null;
     vi.unstubAllGlobals();
+  });
+
+  it('does not print a partial or changing catalog and retries from the first page', async () => {
+    const print = vi.fn();
+    vi.stubGlobal('print', print);
+    function BackLink() {
+      return <output>{useLocation().search}</output>;
+    }
+    const first = {
+      releases: Array.from({ length: 100 }, (_, index) => createRelease({ id: index + 1 })),
+      pagination: { page: 1, totalPages: 2, total: 101, limit: 100 },
+    };
+    const last = {
+      releases: [createRelease({ id: 101 })],
+      pagination: { ...first.pagination, page: 2 },
+    };
+    getCollection.mockResolvedValueOnce(first).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(first).mockResolvedValueOnce({ ...last, releases: [first.releases[99]] })
+      .mockResolvedValueOnce(first).mockResolvedValueOnce(last);
+    const rendered = await renderCollection('/collection/print?rating=0&sortBy=year&sortOrder=desc',
+      <Routes>
+        <Route path="/collection/print" element={<PrintCatalog />} />
+        <Route path="/collection" Component={BackLink} />
+      </Routes>);
+    for (const message of ['offline', 'collection.catalogChanged']) {
+      expect(rendered.querySelector('[role="alert"]')?.textContent).toBe(message);
+      expect(rendered.querySelector('h2')).toBeNull();
+      await act(async () => rendered.querySelector('button')?.click());
+    }
+    expect(getCollection.mock.calls.map(([params]) => params.page)).toEqual([1, 2, 1, 2, 1, 2]);
+    expect(rendered.querySelectorAll('h2')).toHaveLength(101);
+    expect(rendered.querySelector('img')).toBeNull();
+    expect(print).not.toHaveBeenCalled();
+    const back = Array.from(rendered.querySelectorAll('button')).find(b => b.textContent === 'collection.backToCollection');
+    await act(async () => back?.click());
+    expect(rendered.querySelector('output')?.textContent).toBe('?rating=0&sort=year&order=desc');
   });
 
   it('shows a retryable error instead of the empty-collection state when loading fails', async () => {

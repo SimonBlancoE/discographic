@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams, useNavigate } from 'react-router';
+import { useLocation, useSearchParams, useNavigate } from 'react-router';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/I18nContext';
 import { getErrorMessage } from '../lib/errors';
@@ -14,7 +14,8 @@ const PRINT_PAGE_SIZE = 100;
 export default function PrintCatalog() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { t } = useI18n();
+  const location = useLocation();
+  const { t, locale } = useI18n();
   const list = useRef<HTMLDivElement>(null);
   const printed = useRef(false);
   const [releases, setReleases] = useState<CollectionRelease[]>([]);
@@ -27,6 +28,18 @@ export default function PrintCatalog() {
   const [progress, setProgress] = useState('');
   const [attempt, setAttempt] = useState(0);
 
+  function backToCollection() {
+    if (location.key !== 'default') {
+      navigate(-1);
+      return;
+    }
+    const { sortBy, sortOrder, ...filters } = Object.fromEntries(searchParams);
+    const params = new URLSearchParams(filters);
+    if (sortBy) params.set('sort', sortBy);
+    if (sortOrder) params.set('order', sortOrder);
+    navigate({ pathname: '/collection', search: params.toString() }, { replace: true });
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -35,6 +48,8 @@ export default function PrintCatalog() {
       setLoading(true);
       setError('');
       setProgress('');
+      setImagesReady(false);
+      printed.current = false;
       try {
         const params = Object.fromEntries(searchParams);
         const collected: CollectionRelease[] = [];
@@ -46,7 +61,7 @@ export default function PrintCatalog() {
           if (signal.aborted) return;
           if (page === 1) expected = pagination.total;
           collected.push(...releases);
-          if (pagination.page !== page || pagination.total !== expected || !releases.length && expected) {
+          if (pagination.page !== page || pagination.total !== expected || (!releases.length && expected > 0)) {
             throw new Error(t('collection.catalogChanged'));
           }
           setProgress(t('collection.printProgress', { count: collected.length, total: expected }));
@@ -92,12 +107,12 @@ export default function PrintCatalog() {
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-white p-5 text-center text-slate-800">
         <p role={error ? 'alert' : 'status'}>{error || (loading ? progress || t('collection.catalogLoading') : t('collection.emptyFiltered'))}</p>
         {error && <button className="underline" onClick={() => setAttempt(value => value + 1)}>{t('app.errorRetry')}</button>}
-        <button className="underline" onClick={() => navigate(-1)}>{t('collection.backToCollection')}</button>
+        <button className="underline" onClick={backToCollection}>{t('collection.backToCollection')}</button>
       </div>
     );
   }
 
-  const currentDate = new Date().toLocaleDateString();
+  const currentDate = new Date().toLocaleDateString(locale === 'en' ? 'en-GB' : 'es-ES');
 
   return (
     <div className="min-h-screen bg-white p-4 text-slate-900 font-sans sm:p-8 print:p-0">
@@ -127,7 +142,7 @@ export default function PrintCatalog() {
           {imagesReady ? t('collection.print') : t('collection.catalogLoading')}
         </button>
         <button
-          onClick={() => navigate(-1)}
+          onClick={backToCollection}
           className="rounded-full border border-slate-200 px-4 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition"
         >
           {t('collection.backToCollection')}
@@ -160,15 +175,15 @@ export default function PrintCatalog() {
               </div>}
               <div className="grow min-w-0">
                 <div className="flex items-baseline justify-between">
-                  <h2 className="font-semibold text-sm text-slate-900 truncate">
+                  <h2 className="min-w-0 wrap-anywhere text-sm font-semibold text-slate-900">
                     {release.artist} - {release.title}
                   </h2>
                   <span className="text-xs text-slate-500 font-mono whitespace-nowrap ml-2">
                     {release.year || '-'}
                   </span>
                 </div>
-                <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-600">
-                  <span className="truncate max-w-xs">
+                <div className="mt-0.5 flex flex-wrap gap-x-3 wrap-anywhere text-xs text-slate-600">
+                  <span>
                     {joinNames(release.labels)}
                   </span>
                   {release.formats.length > 0 && (
