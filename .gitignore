@@ -12,6 +12,7 @@ npm-debug.log*
 .pnpm-store/
 .deploy-backups/
 Discographic.zip
+Discographic.zip.sha256
 
 enhancements/
 

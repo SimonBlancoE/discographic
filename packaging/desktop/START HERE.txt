@@ -1,0 +1,47 @@
+DISCOGRAPHIC                                           EN  /  ES
+
+NEW INSTALLATION
+
+1. Install and start Docker Desktop. Wait until it is running.
+   https://www.docker.com/products/docker-desktop/
+
+2. Extract the entire ZIP. Keep the app folder next to the launchers.
+   Windows    Double-click Discographic-Windows.cmd
+   Mac        Open Discographic-Mac-Linux.command
+   Linux      Run sh ./Discographic-Mac-Linux.command in this folder
+
+3. In the browser, create your local account. Open Settings.
+   Enter your Discogs username, click Get a token from Discogs, paste the
+   token into Discographic and save. Click Sync with Discogs on the dashboard.
+
+Bookmark http://127.0.0.1:3800 and leave Docker running while you use it.
+On ARM64, keep the internet connected during the first start.
+If another app uses port 3800, see the guide. Never delete the Docker volume
+to fix a launch problem. Already using Discographic? Read the upgrade guide
+before running this package.
+
+https://github.com/SimonBlancoE/discographic/blob/v0.5.0/docs/getting-started.md
+
+
+PRIMERA INSTALACIÓN
+
+1. Instala y abre Docker Desktop. Espera a que termine de arrancar.
+   https://www.docker.com/products/docker-desktop/
+
+2. Descomprime todo el ZIP. Deja la carpeta app junto a los lanzadores.
+   Windows    Haz doble clic en Discographic-Windows.cmd
+   Mac        Abre Discographic-Mac-Linux.command
+   Linux      Ejecuta sh ./Discographic-Mac-Linux.command en esta carpeta
+
+3. En el navegador, crea tu cuenta local. Abre Ajustes.
+   Escribe tu usuario de Discogs, pulsa Obtener un token en Discogs,
+   pega el token en Discographic y guarda. Pulsa Sincronizar con Discogs
+   en el Dashboard.
+
+Guarda http://127.0.0.1:3800 en favoritos. Mantén Docker abierto mientras
+uses Discographic. En ARM64 necesitas internet en el primer arranque.
+Si el puerto 3800 está ocupado, consulta la guía. Conserva el volumen de
+Docker aunque falle el arranque. Si ya usas Discographic, lee cómo actualizar
+antes de abrir este paquete.
+
+https://github.com/SimonBlancoE/discographic/blob/v0.5.0/docs/getting-started.es.md

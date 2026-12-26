@@ -1,0 +1,15 @@
+# A fixed project keeps the same data if the download folder is renamed.
+name: discographic-desktop
+services:
+  discographic:
+    image: discographic-desktop:0.5.0
+    pull_policy: never
+    build: .
+    ports:
+      - "127.0.0.1:${DISCOGRAPHIC_PORT:-3800}:3800"
+    volumes:
+      - collection:/app/data
+    restart: unless-stopped
+
+volumes:
+  collection:
