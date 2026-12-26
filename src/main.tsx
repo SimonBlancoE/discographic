@@ -4,7 +4,6 @@ import { createBrowserRouter, RouterProvider } from 'react-router';
 import App from './App';
 import { AuthProvider } from './lib/AuthContext';
 import { I18nProvider } from './lib/I18nContext';
-import { ToastProvider } from './lib/ToastContext';
 import './index.css';
 
 const rootElement = document.getElementById('root');
@@ -20,11 +19,9 @@ const router = createBrowserRouter([
     path: '*',
     element: (
       <I18nProvider>
-        <ToastProvider>
-          <AuthProvider>
-            <App />
-          </AuthProvider>
-        </ToastProvider>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
       </I18nProvider>
     ),
   },

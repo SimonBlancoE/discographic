@@ -23,7 +23,8 @@ describe('App route code splitting', () => {
   });
 
   it('wraps lazy routes with Suspense using the existing app loading copy', () => {
-    expect(appSource).toContain("import { lazy, Suspense } from 'react'");
+    const imports = appSource.match(/import \{([^}]+)\} from 'react'/)?.[1].split(',').map(name => name.trim());
+    expect(imports).toEqual(expect.arrayContaining(['lazy', 'Suspense']));
     expect(appSource).toContain('<Suspense fallback={<AppLoading />}>');
     expect(appSource).toContain("t('app.loading')");
   });

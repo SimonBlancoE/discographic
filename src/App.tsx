@@ -1,6 +1,7 @@
 import { lazy, Suspense, useLayoutEffect } from 'react';
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router';
 import { useAuth } from './lib/AuthContext';
+import { ToastProvider } from './lib/ToastContext';
 import { DashboardStatsProvider, useDashboardStats } from './lib/DashboardStatsContext';
 import { useI18n } from './lib/I18nContext';
 import VinylBadge from './components/VinylBadge';
@@ -155,29 +156,19 @@ function AppLayout() {
 }
 
 function App() {
-  const { loading, needsBootstrap, loggedIn } = useAuth();
+  const { loading, needsBootstrap, loggedIn, user } = useAuth();
+  if (loading) return <AppLoading />;
 
-  if (loading) {
-    return <AppLoading />;
-  }
-
-  if (needsBootstrap) {
-    return (
-      <Suspense fallback={<AppLoading />}>
-        <Setup />
-      </Suspense>
-    );
-  }
-
-  if (!loggedIn) {
-    return (
-      <Suspense fallback={<AppLoading />}>
-        <Login />
-      </Suspense>
-    );
-  }
-
-  return <AppLayout />;
+  // A notification about a collection must not outlive its signed-in user.
+  return (
+    <ToastProvider key={user?.id ?? 'guest'}>
+      {loggedIn && !needsBootstrap ? <AppLayout /> : (
+        <Suspense fallback={<AppLoading />}>
+          {needsBootstrap ? <Setup /> : <Login />}
+        </Suspense>
+      )}
+    </ToastProvider>
+  );
 }
 
 export default App;

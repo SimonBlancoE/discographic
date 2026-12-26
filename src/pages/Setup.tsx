@@ -56,16 +56,19 @@ function Setup() {
 
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-lg items-center px-4 py-10">
-      <form onSubmit={handleSubmit} className="glass-panel w-full space-y-5 p-8">
+      <form onSubmit={handleSubmit} className="glass-panel w-full min-w-0 space-y-5 bg-[radial-gradient(ellipse_at_10%_0%,rgba(209,164,90,.085),transparent_60%)] p-5 sm:p-8">
         <div>
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-sm uppercase tracking-[0.14em] text-brand-200">{t('setup.eyebrow')}</p>
-            <select value={locale} onChange={(event) => setLocale(event.target.value)} className="rounded-full border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-2 font-display text-base font-semibold text-white sm:text-lg">
+              <img src="/favicon.svg" alt="" className="size-7 sm:size-9" />
+              {t('app.name')}
+            </p>
+            <select aria-label={t('language.label')} value={locale} onChange={(event) => setLocale(event.target.value)} className="rounded-full border border-white/10 bg-white/5 px-2 py-2 text-sm text-slate-200">
               <option value="es" className="bg-slate-950">{t('language.es')}</option>
               <option value="en" className="bg-slate-950">{t('language.en')}</option>
             </select>
           </div>
-          <h1 className="mt-3 font-display text-4xl text-white">{t('setup.title')}</h1>
+          <h1 className="mt-6 font-display text-2xl font-semibold text-pretty text-white min-[380px]:text-3xl sm:text-4xl">{t('setup.title')}</h1>
           <p className="mt-2 text-sm text-slate-400">{t('setup.subtitle')}</p>
         </div>
 
@@ -86,7 +89,7 @@ function Setup() {
           <input type="password" name="password-confirmation" autoComplete="new-password" required value={passwordConfirmation} onChange={(e) => setPasswordConfirmation(e.target.value)} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
         </label>
 
-        {error && <div className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</div>}
+        {error && <div role="alert" className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</div>}
 
         <button type="submit" disabled={submitting} className="primary-button w-full disabled:opacity-60">
           {submitting ? t('setup.submitting') : t('setup.submit')}

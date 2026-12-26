@@ -91,6 +91,23 @@ function WelcomePanel({ stats }: { stats: DashboardStats }) {
     : t(last.status === 'completed' ? 'dashboard.lastSync' : 'dashboard.syncInterrupted',
       { date: formatDate(last.finished_at || last.started_at) });
 
+  if (!stats.totals.total_records) {
+    const synced = last?.status === 'completed';
+    return (
+      <section className="glass-panel flex items-center gap-4 bg-[radial-gradient(ellipse_at_92%_35%,rgba(209,164,90,.105),transparent_65%)] p-5 sm:p-7" aria-labelledby="welcome-title">
+        <div>
+          <p className="break-all text-sm text-slate-400">{t(greetingKey(), { name: user?.username || '' })}</p>
+          <h1 id="welcome-title" className="mt-2 font-display text-2xl font-semibold text-pretty text-white sm:text-3xl">
+            {t(synced ? 'dashboard.emptyAfterSync' : 'dashboard.firstSyncTitle')}
+          </h1>
+          <p className="mt-3 text-slate-300">{t(synced ? 'dashboard.emptyAfterSyncHint' : 'dashboard.firstSyncHint')}</p>
+          {last && <p className="mt-3 text-xs text-slate-400">{syncLabel}</p>}
+        </div>
+        <img src="/favicon.svg" className="ml-auto hidden w-28 sm:block" alt="" />
+      </section>
+    );
+  }
+
   return (
     <section className="glass-panel @container relative flex items-center overflow-hidden bg-[radial-gradient(ellipse_at_92%_35%,rgba(209,164,90,.105),transparent_65%)]" aria-labelledby="welcome-title">
       <div className={`grid w-full items-center p-5 sm:p-7 ${covers.length ? 'grid-cols-[minmax(0,1fr)_auto] gap-x-3 @[40rem]:gap-x-6' : ''}`}>
@@ -265,8 +282,8 @@ function RadarSummaryPanel({ radar }: { radar: DashboardRadarSummary }) {
           {t('dashboard.radarOpen')}
         </Link>
       </div>
-      <p className="mt-1 text-sm text-slate-400">{t('dashboard.radarBody')}</p>
-      <div className="mt-5 grid grid-cols-2 gap-3">
+      <p className="mt-1 text-sm text-slate-400">{t(radar.totalWanted ? 'dashboard.radarBody' : 'dashboard.emptyWantlist')}</p>
+      {radar.totalWanted > 0 && <div className="mt-5 grid grid-cols-2 gap-3">
         {RADAR_SUMMARY_METRICS.map(({ labelKey, valueKey, to }) => (
           <Link key={labelKey} to={to}
             className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-3 transition hover:border-brand-300/40 hover:bg-white/5 sm:p-4">
@@ -274,7 +291,7 @@ function RadarSummaryPanel({ radar }: { radar: DashboardRadarSummary }) {
             <p className="mt-2 font-display text-2xl tabular-nums text-white sm:text-3xl">{formatNumber(radar[valueKey])}</p>
           </Link>
         ))}
-      </div>
+      </div>}
     </section>
   );
 }
@@ -422,15 +439,34 @@ function Dashboard() {
     return <div className="glass-panel p-10 text-center text-slate-300">{t('dashboard.noStats')}</div>;
   }
 
+  const welcome = (
+    <section className="grid items-stretch gap-4 sm:gap-6 xl:grid-cols-[1.4fr_0.9fr] [&>*]:min-w-0">
+      <WelcomePanel stats={stats} />
+
+      <SyncButton onSyncComplete={() => { void refresh(); }} disabled={!discogsConfigured} />
+    </section>
+  );
+  const valuePanel = (
+    <Suspense fallback={<ChartsFallback panels={1} className="grid" />}>
+      <CollectionValuePanel value={stats.collectionValue} onUpdated={() => { void refresh(); }} />
+    </Suspense>
+  );
+
+  if (!stats.totals.total_records) {
+    return (
+      <div className="space-y-4 sm:space-y-6">
+        {welcome}
+        <RadarSummaryPanel radar={stats.radar} />
+        {valuePanel}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 sm:space-y-6">
       {milestoneLabel ? <ConfettiBurst label={milestoneLabel} onDone={() => setMilestoneLabel('')} /> : null}
 
-      <section className="grid items-stretch gap-4 sm:gap-6 xl:grid-cols-[1.4fr_0.9fr] [&>*]:min-w-0">
-        <WelcomePanel stats={stats} />
-
-        <SyncButton onSyncComplete={() => { void refresh(); }} disabled={!discogsConfigured} />
-      </section>
+      {welcome}
 
       <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {statCards.map((card) => <StatCard key={card.label} {...card} />)}
@@ -441,9 +477,7 @@ function Dashboard() {
         <RadarSummaryPanel radar={stats.radar} />
       </div>
 
-      <Suspense fallback={<ChartsFallback panels={1} className="grid" />}>
-        <CollectionValuePanel value={stats.collectionValue} onUpdated={() => { void refresh(); }} />
-      </Suspense>
+      {valuePanel}
 
       <CommunityPanel community={stats.community} onUpdated={() => { void refresh(); }} />
 

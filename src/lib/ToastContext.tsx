@@ -23,12 +23,12 @@ const TOAST_VARIANT_CLASSES: Record<ToastVariant, string> = {
 };
 
 function getToastClassName(variant: ToastVariant): string {
-  return `toast-card pointer-events-auto ${TOAST_VARIANT_CLASSES[variant]}`;
+  return `toast-card pointer-events-auto max-sm:rounded-2xl max-sm:p-3 ${TOAST_VARIANT_CLASSES[variant]}`;
 }
 
 function ToastViewport({ toasts, onDismiss }: ToastViewportProps) {
   return (
-    <div className="pointer-events-none fixed inset-x-4 top-4 z-50 mx-auto flex max-w-xl flex-col gap-3 sm:right-6 sm:left-auto sm:w-full sm:max-w-sm" aria-live="polite" aria-atomic="true">
+    <div className="pointer-events-none fixed inset-x-4 top-4 z-50 print:hidden mx-auto flex max-w-xl flex-col gap-2 sm:gap-3 sm:right-6 sm:left-auto sm:w-full sm:max-w-sm" aria-live="polite" aria-atomic="true">
       {toasts.map((toast) => (
         <div
           key={toast.id}
@@ -38,8 +38,8 @@ function ToastViewport({ toasts, onDismiss }: ToastViewportProps) {
         >
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              {toast.title ? <p className="text-sm font-semibold text-white">{toast.title}</p> : null}
-              <p className="mt-1 text-sm text-slate-200/90">{toast.description}</p>
+              {toast.title ? <p className={`text-sm font-semibold text-white ${toast.variant !== 'error' ? 'max-sm:sr-only' : ''}`}>{toast.title}</p> : null}
+              <p className="mt-1 wrap-anywhere text-sm text-slate-200/90">{toast.description}</p>
             </div>
             <button
               type="button"
@@ -67,7 +67,8 @@ export function ToastProvider({ children }: ChildrenProp) {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const nextToast = { id, title, description, variant };
 
-    setToasts((current) => [...current, nextToast]);
+    // Two quick successes can otherwise cover most of a small screen.
+    setToasts(current => [...current.filter(item => variant !== 'success' || item.variant !== 'success'), nextToast]);
 
     window.setTimeout(() => {
       setToasts((current) => current.filter((toast) => toast.id !== id));

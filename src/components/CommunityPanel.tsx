@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { CommunityRow, DashboardCommunity } from '../../shared/contracts/dashboardStats.js';
 import { api } from '../lib/api';
@@ -48,54 +48,70 @@ function CommunityPanel({ community, onUpdated }: { community: DashboardCommunit
   const toast = useToast();
   const [tab, setTab] = useState<Tab>('mostWanted');
   const [status, setStatus] = useState<CommunityRefreshStatus | null>(null);
-  const timer = useRef<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [statusError, setStatusError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const watching = useRef(false);
   const onUpdatedRef = useRef(onUpdated);
   onUpdatedRef.current = onUpdated;
 
-  const poll = useCallback(async () => {
-    try {
-      const next = await api.getCommunityStatus();
-      setStatus(next);
-      if (next.running) {
-        timer.current = window.setTimeout(poll, POLL_MS);
-      } else if (next.status === 'completed') {
-        onUpdatedRef.current();
-      }
-    } catch {
-      timer.current = window.setTimeout(poll, POLL_MS * 2);
-    }
-  }, []);
-
   useEffect(() => {
-    // Only ask the server about a running refresh when there is still something to fetch.
-    if (community.pending > 0) {
-      void poll();
+    if (busy) return;
+    if (!community.pending && !watching.current) {
+      setStatus(null);
+      setStatusError(false);
+      return;
+    }
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let failures = 0;
+
+    async function poll() {
+      try {
+        const next = await api.getCommunityStatus(controller.signal);
+        if (controller.signal.aborted) return;
+        failures = 0;
+        setStatus(next);
+        setStatusError(false);
+        if (next.running) {
+          watching.current = true;
+          timer = setTimeout(poll, POLL_MS);
+        } else {
+          // A completed run can predate a later collection sync.
+          const refresh = watching.current || next.pending !== community.pending;
+          watching.current = false;
+          if (refresh) onUpdatedRef.current();
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+        if (watching.current && ++failures < 3) timer = setTimeout(poll, POLL_MS);
+        else setStatusError(true);
+      }
     }
 
+    void poll();
     return () => {
-      if (timer.current) {
-        window.clearTimeout(timer.current);
-      }
+      controller.abort();
+      clearTimeout(timer);
     };
-  }, []);
+  }, [community.pending, busy, retry]);
 
-  async function start() {
+  async function changeRefresh(stop: boolean) {
+    setBusy(true);
     try {
-      await api.startCommunityRefresh();
-      setStatus({ status: 'running', running: true, current: 0, total: community.pending, pending: community.pending });
-      timer.current = window.setTimeout(poll, POLL_MS);
+      if (stop) await api.stopCommunityRefresh();
+      else await api.startCommunityRefresh();
+      watching.current = true;
     } catch (error) {
       toast.error(getErrorMessage(error, t('client.networkError')));
+    } finally {
+      setBusy(false);
+      setRetry(current => current + 1);
     }
-  }
-
-  async function stop() {
-    await api.stopCommunityRefresh().catch(() => {});
-    void poll();
   }
 
   const running = Boolean(status?.running);
-  const pending = status?.pending ?? community.pending;
+  const pending = status?.running ? status.pending : community.pending;
   const minutes = Math.max(1, Math.ceil(pending / RELEASES_PER_MINUTE));
   const rows = community[tab];
   const activeTab = TABS.find((item) => item.id === tab)!;
@@ -122,7 +138,14 @@ function CommunityPanel({ community, onUpdated }: { community: DashboardCommunit
         ) : null}
       </div>
 
-      {pending > 0 ? (
+      {statusError && (
+        <p role="alert" className="mt-4 flex flex-wrap items-center gap-2 text-sm text-rose-100">
+          {t('community.statusError')}
+          <button type="button" className="secondary-button" onClick={() => setRetry(current => current + 1)}>{t('sync.retryStatus')}</button>
+        </p>
+      )}
+
+      {pending > 0 || running ? (
         <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-brand-300/20 bg-brand-400/6 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="text-sm text-slate-300">
             {running
@@ -135,9 +158,9 @@ function CommunityPanel({ community, onUpdated }: { community: DashboardCommunit
             ) : null}
           </div>
           {running ? (
-            <button type="button" onClick={stop} className="secondary-button">{t('community.stop')}</button>
+            <button type="button" onClick={() => changeRefresh(true)} disabled={busy} className="secondary-button disabled:opacity-50">{t('community.stop')}</button>
           ) : (
-            <button type="button" onClick={start} className="primary-button">{t('community.start')}</button>
+            <button type="button" onClick={() => changeRefresh(false)} disabled={busy || statusError} className="primary-button disabled:opacity-50">{t('community.start')}</button>
           )}
         </div>
       ) : null}

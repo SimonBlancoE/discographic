@@ -20,6 +20,8 @@ const dashboardStatsState = vi.hoisted(() => ({
   refresh: vi.fn(),
 }));
 
+const getCommunityStatus = vi.hoisted(() => vi.fn());
+vi.mock('../src/lib/api', () => ({ api: { getCommunityStatus } }));
 const toastError = vi.hoisted(() => vi.fn());
 
 const messages = {
@@ -132,6 +134,8 @@ function requireElement<T extends Element>(element: T | null | undefined, descri
 
 describe('Dashboard page', () => {
   beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    getCommunityStatus.mockReset();
     authState.accountUnavailable = false;
     authState.discogsConfigured = true;
     authState.currency = 'EUR';
@@ -187,6 +191,7 @@ describe('Dashboard page', () => {
     root = null;
     container?.remove();
     container = null;
+    vi.unstubAllGlobals();
   });
 
   it('shows a retryable error instead of "no statistics" when the dashboard fails to load', async () => {
@@ -217,6 +222,34 @@ describe('Dashboard page', () => {
     });
     await vi.waitFor(() => expect(rendered.textContent).toContain('Genres chart'));
     expect(rendered.textContent).toContain('Growth chart');
+  });
+
+  it('guides a first sync with no misleading statistics or empty charts', async () => {
+    dashboardStatsState.stats!.totals.total_records = 0;
+    dashboardStatsState.stats!.lastSync = null;
+    const rendered = await renderDashboard();
+    expect(rendered.querySelector('#welcome-title')?.textContent).toBe('dashboard.firstSyncTitle');
+    expect(rendered.textContent).toContain('Sync');
+    expect(rendered.querySelector('a[href="/radar"]')).not.toBeNull();
+    expect(rendered.querySelector('.stat-card')).toBeNull();
+    expect(rendered.querySelector('#ratings-title')).toBeNull();
+    expect(rendered.textContent).not.toContain('dashboard.ratingsDone');
+  });
+
+  it('offers community refresh again when the next sync adds copies', async () => {
+    const stats = dashboardStatsState.stats!;
+    stats.community.pending = 1;
+    const status = { status: 'completed', running: false, current: 1, total: 1, pending: 0 };
+    getCommunityStatus.mockResolvedValueOnce(status).mockResolvedValueOnce({ ...status, pending: 2 });
+    const rendered = await renderDashboard();
+    expect(dashboardStatsState.refresh).toHaveBeenCalledTimes(1);
+    for (const pending of [0, 2]) {
+      stats.community.pending = pending;
+      await act(async () => root?.render(<MemoryRouter><Dashboard /></MemoryRouter>));
+    }
+    expect(rendered.textContent).toContain('community.start');
+    expect(getCommunityStatus).toHaveBeenCalledTimes(2);
+    expect(dashboardStatsState.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('links each personal rating to its copies, excluding unrated records from the average', async () => {
