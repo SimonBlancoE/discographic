@@ -1,3 +1,4 @@
+import { COLLECTION_PAGE_LIMIT } from './collectionTableState';
 import { LOCALE_STORAGE_KEY, resolveLocale, translate } from '../../shared/i18n.js';
 import {
   normalizeAccountResponse,
@@ -183,8 +184,10 @@ export const api = {
     method: 'PUT',
     body: JSON.stringify({ value })
   }),
-  getStats: async (): Promise<DashboardStats> => normalizeDashboardStats(await request('/stats')),
-  getRadar: async (): Promise<RadarResponse> => normalizeRadarResponse(await request('/radar')),
+  getStats: async (currency?: Currency, signal?: AbortSignal): Promise<DashboardStats> =>
+    normalizeDashboardStats(await request('/stats?' + toQueryString({ currency }), { signal })),
+  getRadar: async (params: CollectionQuery = {}, signal?: AbortSignal): Promise<RadarResponse> =>
+    normalizeRadarResponse(await request('/radar?' + toQueryString(params), { signal })),
   getRadarRelease: async (id: string | number): Promise<RadarRelease> => (
     normalizeRadarRelease(await request(`/radar/${id}`))
   ),
@@ -196,7 +199,7 @@ export const api = {
     normalizeRadarUpdateRunStatus(await request('/radar/update/stop', { method: 'POST' }))
   ),
   updateRadarRelease: async (id: string | number, payload: RadarLocalDecisionPayload): Promise<RadarResponse> =>
-    normalizeRadarResponse(await request(`/radar/${id}`, {
+    normalizeRadarResponse(await request(`/radar/${id}?item=1`, {
       method: 'PUT',
       body: JSON.stringify(payload),
     })),
@@ -207,7 +210,7 @@ export const api = {
       .then((response) => normalizeRadarWantlistPreviewResponse(response));
   },
   applyRadarWantlistPreview: async (previewId: string): Promise<RadarWantlistApplyResponse> => {
-    return normalizeRadarWantlistApplyResponse(await request('/radar/wantlist/apply', {
+    return normalizeRadarWantlistApplyResponse(await request(`/radar/wantlist/apply?page=1&limit=${COLLECTION_PAGE_LIMIT}`, {
       method: 'POST',
       body: JSON.stringify({ previewId }),
     }));
@@ -217,16 +220,16 @@ export const api = {
     const query = toQueryString({ format, locale });
     window.open(`${API_BASE}/radar/wantlist/template?${query}`, '_blank', 'noopener');
   },
-  getCollection: async (params: CollectionQuery = {}): Promise<CollectionPageResponse> => {
-    const response = await request<RawCollectionResponse>(`/collection?${toQueryString(params)}`);
+  getCollection: async (params: CollectionQuery = {}, signal?: AbortSignal): Promise<CollectionPageResponse> => {
+    const response = await request<RawCollectionResponse>(`/collection?${toQueryString(params)}`, { signal });
     const normalized = normalizeCollectionResponse(response);
     return {
       ...normalized,
       filters: response.filters,
     };
   },
-  getCollectionCovers: async (): Promise<WallCollectionResponse> => {
-    const response = await request<RawWallResponse>('/collection/covers');
+  getCollectionCovers: async (params: CollectionQuery = {}, signal?: AbortSignal): Promise<WallCollectionResponse> => {
+    const response = await request<RawWallResponse>('/collection/covers?' + toQueryString({ ...params, compact: 1 }), { signal });
     const normalized = normalizeWallResponse(response);
     return {
       ...normalized,
@@ -275,10 +278,11 @@ export const api = {
     const query = toQueryString({ locale });
     window.open(`${API_BASE}/import/template?${query}`, '_blank', 'noopener');
   },
-  fetchTapeteBlob: async (maxSize = 7200, filters: CollectionFilters | Partial<CollectionFilters> = {}) => {
+  fetchTapeteBlob: async (maxSize = 7200, filters: Partial<CollectionFilters> = {}, signal?: AbortSignal, layout?: 'poster') => {
     const locale = getLocaleHeader();
-    const params = toQueryString({ maxSize, locale, ...filters });
+    const params = toQueryString({ maxSize, locale, ...filters, layout });
     const response = await fetch(`${API_BASE}/media/tapete?${params}`, {
+      signal,
       credentials: 'include',
       headers: {
         'Accept-Language': locale

@@ -1,12 +1,6 @@
-import type { CollectionFilters } from '../../shared/collectionFilters.js';
-import type { ReleaseListEntry, WallRelease } from '../../shared/contracts/release.js';
-
 export const WALL_GRID_GAP = 16;
 export const WALL_TITLE_PANEL_HEIGHT = 64;
 const WALL_OVERSCAN_ROWS = 2;
-
-type WallGridFilters = Partial<CollectionFilters>;
-type WallGridRelease = Pick<WallRelease, 'artist' | 'title' | 'year' | 'genres' | 'styles' | 'formats' | 'labels'>;
 
 export type WallGridMetrics = {
   columns: number;
@@ -18,52 +12,6 @@ export type WallGridMetrics = {
   startIndex: number;
   endIndex: number;
 };
-
-function pickListEntryName(entry: ReleaseListEntry): string {
-  return typeof entry === 'string' ? entry : String(entry?.name || '');
-}
-
-export function filterWallReleases<T extends WallGridRelease>(releases: T[], filters: WallGridFilters = {}): T[] {
-  const query = String(filters.search || '').trim().toLowerCase();
-
-  return releases.filter((release) => {
-    if (query && !`${release.artist} ${release.title}`.toLowerCase().includes(query)) {
-      return false;
-    }
-
-    if (filters.genre && !(release.genres || []).includes(filters.genre)) {
-      return false;
-    }
-
-    if (filters.style && !(release.styles || []).includes(filters.style)) {
-      return false;
-    }
-
-    if (filters.decade) {
-      const start = Number(filters.decade);
-      const year = release.year;
-      if (!Number.isFinite(start) || year == null || !(year >= start && year < start + 10)) {
-        return false;
-      }
-    }
-
-    if (filters.format) {
-      const formats = (release.formats || []).map(pickListEntryName);
-      if (!formats.includes(filters.format)) {
-        return false;
-      }
-    }
-
-    if (filters.label) {
-      const labels = (release.labels || []).map(pickListEntryName);
-      if (!labels.includes(filters.label)) {
-        return false;
-      }
-    }
-
-    return true;
-  });
-}
 
 export function computeWallGridMetrics({
   itemCount,
@@ -99,7 +47,7 @@ export function computeWallGridMetrics({
     };
   }
 
-  const safeWidth = Math.max(containerWidth || 0, minCardSize);
+  const safeWidth = containerWidth > 0 ? containerWidth : minCardSize;
   const columns = Math.max(1, Math.floor((safeWidth + gap) / (minCardSize + gap)));
   const columnWidth = (safeWidth - (gap * (columns - 1))) / columns;
   const titleHeight = showTitles ? WALL_TITLE_PANEL_HEIGHT : 0;

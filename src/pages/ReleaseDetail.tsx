@@ -76,6 +76,13 @@ function ReleaseDetail() {
   const [meta, setMeta] = useState<CollectionMeta | null>(null);
   const [notesDraft, setNotesDraft] = useState('');
   const [loading, setLoading] = useState(true);
+  const [savingCopy, setSavingCopy] = useState(false);
+  const [savingNotes, setSavingNotes] = useState(false);
+  const [notesError, setNotesError] = useState(false);
+  const [metaError, setMetaError] = useState(false);
+  const [metaAttempt, setMetaAttempt] = useState(0);
+  const currentId = useRef(id);
+  currentId.current = id;
   // Only a 404 means the release does not exist; other failures are retryable load errors.
   const [loadError, setLoadError] = useState<{ notFound: boolean; message: string } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -87,6 +94,9 @@ function ReleaseDetail() {
     let cancelled = false;
     // Reset so an edit can never target the new id with the previous release's data.
     setRelease(null);
+    setNotesError(false);
+    setSavingCopy(false);
+    setSavingNotes(false);
     setLoadError(null);
     setLoading(true);
 
@@ -119,30 +129,51 @@ function ReleaseDetail() {
   }, [id, reloadKey]);
 
   useEffect(() => {
-    api.getCollectionMeta().then(setMeta).catch(() => setMeta(null));
-  }, []);
+    let cancelled = false;
+    setMetaError(false);
+    api.getCollectionMeta().then(response => {
+      if (!cancelled) setMeta(response);
+    }).catch(() => {
+      if (!cancelled) setMetaError(true);
+    });
+    return () => { cancelled = true; };
+  }, [metaAttempt]);
 
   async function updateRelease(patch: UpdateReleasePatch) {
-    if (!release) {
-      return;
+    if (!release || release.id == null) return;
+    const editingNotes = patch.notes !== undefined;
+    const editingCopy = !editingNotes && patch.rating === undefined;
+    if (editingNotes) {
+      setNotesError(false);
+      setSavingNotes(true);
     }
+    if (editingCopy) setSavingCopy(true);
 
-    const previous = release;
-    const { nextPatch, nextRelease } = applyOptimisticReleasePatch(release, patch);
-    setRelease(nextRelease);
-
+    const { nextPatch } = applyOptimisticReleasePatch(release, patch);
     try {
-      const updated = await api.updateRelease(release.id ?? '', nextPatch);
-      setRelease((current) => (current?.id === updated.id ? updated : current));
+      const updated = await api.updateRelease(release.id, nextPatch);
+      if (currentId.current !== id) return;
+      // Only merge the field that was saved. Blurring the notes and clicking a
+      // star can submit two independent edits before either response arrives.
+      setRelease(current => current?.id === updated.id ? {
+        ...current,
+        ...(editingNotes ? { notes_text: updated.notes_text, notes: updated.notes } : {}),
+        ...(patch.rating !== undefined ? { rating: updated.rating } : {}),
+        ...(editingCopy ? {
+          folder_id: updated.folder_id, media_condition: updated.media_condition, sleeve_condition: updated.sleeve_condition,
+        } : {}),
+      } : current);
+      if (editingNotes) setNotesDraft(updated.notes_text || '');
       toast.success(t('release.saved'));
     } catch (error) {
-      // Part of a multi-field edit may already be saved, so show the server's state rather than guessing.
-      const restored = await api.getRelease(previous.id ?? '').catch(() => previous);
-      setRelease((current) => (current?.id === restored.id ? restored : current));
-      if (patch.notes !== undefined) {
-        setNotesDraft(restored.notes_text || '');
-      }
+      if (currentId.current !== id) return;
+      if (editingNotes) setNotesError(true);
       toast.error(t('release.saveError', { error: getErrorMessage(error, t('client.networkError')) }));
+    } finally {
+      if (currentId.current === id) {
+        if (editingNotes) setSavingNotes(false);
+        if (editingCopy) setSavingCopy(false);
+      }
     }
   }
 
@@ -192,7 +223,11 @@ function ReleaseDetail() {
     return <div className="glass-panel p-10 text-center text-slate-300">{t('release.notFound')}</div>;
   }
 
-  const tracklist = (release.tracklist as ReleaseTrackRow[]) || [];
+  const tracklist = release.tracklist.filter((row): row is ReleaseTrackRow =>
+    !!row && typeof row === 'object' && ['position', 'title', 'duration'].every(key => {
+      const value = (row as Record<string, unknown>)[key];
+      return value == null || typeof value === 'string' || typeof value === 'number';
+    }));
   const showListingPrice = shouldShowReleaseListingPrice(release);
   const coverSrc = release.cover_url ? release.detail_cover_url : null;
   const folders = meta?.folders ?? [];
@@ -200,7 +235,7 @@ function ReleaseDetail() {
   const hasCommunity = release.community_have != null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 wrap-anywhere">
       <button type="button" onClick={goBack} className="inline-flex items-center gap-2 text-sm text-brand-200 transition hover:text-brand-100">
         <Icon name="arrowLeft" size={16} />
         {t('release.back')}
@@ -209,8 +244,8 @@ function ReleaseDetail() {
       <div ref={shareCardRef} className="space-y-6 rounded-2xl">
         <section className="glass-panel relative overflow-hidden">
           {coverSrc ? <div className="detail-backdrop" style={{ backgroundImage: `url(${coverSrc})` }} aria-hidden="true" /> : null}
-          <div className="relative grid gap-6 p-5 sm:p-7 lg:grid-cols-[300px_1fr]">
-            <div className="mx-auto w-full max-w-[300px] overflow-hidden rounded-2xl border border-white/10 bg-slate-950/80 shadow-[0_30px_60px_rgba(0,0,0,0.5)]">
+          <div className="relative grid gap-6 p-5 sm:p-7 lg:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)]">
+            <div className="mx-auto aspect-square w-full max-w-[300px] self-start overflow-hidden rounded-2xl border border-white/10 bg-slate-950/80 shadow-[0_30px_60px_rgba(0,0,0,0.5)]">
               <CoverImage src={coverSrc} fallbackSrc={release.cover_url} alt={release.title} className="aspect-square h-full w-full object-cover" placeholderClassName="aspect-square w-full" />
             </div>
 
@@ -268,11 +303,15 @@ function ReleaseDetail() {
       </div>
 
       <section className="glass-panel grid gap-5 p-5 lg:grid-cols-[1fr_1.4fr]" aria-labelledby="copy-title">
-        <div className="space-y-4">
+        <fieldset disabled={savingCopy} aria-busy={savingCopy} className="min-w-0 space-y-4 disabled:opacity-70">
           <div>
             <h3 id="copy-title" className="font-display text-xl text-white">{t('release.yourCopy')}</h3>
             <p className="mt-1 text-sm text-slate-400">{t('release.yourCopyHint')}</p>
           </div>
+          {metaError && <p role="alert" className="text-sm text-amber-100">
+            {t('release.copyMetaError')}{' '}
+            <button type="button" className="underline" onClick={() => setMetaAttempt(value => value + 1)}>{t('app.errorRetry')}</button>
+          </p>}
           {meta?.mediaConditions.length ? (
             <ConditionSelect
               label={t('condition.media')}
@@ -305,14 +344,20 @@ function ReleaseDetail() {
             </label>
           ) : null}
           {release.id != null ? <PriceSuggestions releaseId={release.id} mediaCondition={release.media_condition} /> : null}
-        </div>
-        <label className="flex flex-col gap-1.5 text-xs uppercase tracking-[0.14em] text-slate-400">
-          {t('release.notes')}
+        </fieldset>
+        <div className="flex min-w-0 flex-col gap-2">
+          <label htmlFor="copy-notes" className="text-xs uppercase tracking-[0.14em] text-slate-400">{t('release.notes')}</label>
           <textarea
+            id="copy-notes"
             value={notesDraft}
-            onChange={(event) => setNotesDraft(event.target.value)}
+            readOnly={savingNotes}
+            aria-busy={savingNotes}
+            onChange={event => {
+              setNotesDraft(event.target.value);
+              setNotesError(false);
+            }}
             onBlur={() => {
-              if (notesDraft.trim() !== (release.notes_text || '').trim()) {
+              if (!savingNotes && !notesError && notesDraft.trim() !== release.notes_text.trim()) {
                 updateRelease({ notes: notesDraft });
               }
             }}
@@ -320,18 +365,23 @@ function ReleaseDetail() {
             placeholder={t('collection.notePlaceholder')}
             className="field-input h-full min-h-[160px] normal-case tracking-normal"
           />
-        </label>
+          {savingNotes && <p role="status" className="text-sm text-brand-200">{t('collection.saving')}</p>}
+          {notesError && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-amber-100">
+            {t('release.notesRetry')}
+            <button type="button" className="secondary-button" onClick={() => updateRelease({ notes: notesDraft })}>{t('app.errorRetry')}</button>
+          </div>}
+        </div>
       </section>
 
       <section className="glass-panel p-5">
         <h3 className="font-display text-xl text-slate-50">{t('release.tracklist')}</h3>
-        <div className="mt-4 overflow-hidden rounded-2xl border border-white/5">
+        <div className="mt-4 overflow-x-auto rounded-2xl border border-white/5">
           <table className="min-w-full text-left text-sm">
             <thead className="bg-white/3 text-xs uppercase tracking-[0.12em] text-slate-400">
               <tr>
-                <th scope="col" className="w-20 px-4 py-3 font-medium">{t('release.position')}</th>
+                <th scope="col" className="w-14 px-2 py-3 font-medium sm:w-20 sm:px-4">{t('release.position')}</th>
                 <th scope="col" className="px-4 py-3 font-medium">{t('release.track')}</th>
-                <th scope="col" className="w-24 px-4 py-3 text-right font-medium">{t('release.duration')}</th>
+                <th scope="col" className="w-20 px-2 py-3 text-right font-medium sm:w-24 sm:px-4">{t('release.duration')}</th>
               </tr>
             </thead>
             <tbody>

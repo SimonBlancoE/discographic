@@ -467,10 +467,27 @@
   }
 
   .release-card:hover,
-  .release-card:focus-visible {
+  .release-card:focus-within {
     transform: translateY(-2px);
     border-color: var(--line-strong);
     box-shadow: 0 14px 30px rgba(0, 0, 0, 0.4);
+  }
+
+  .cover-placeholder {
+    display: grid;
+    place-items: center;
+    background: linear-gradient(135deg, #332e27, #181613);
+  }
+
+  .cover-placeholder__vinyl {
+    width: 74%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle, #100e0b 2%, #d1a45a 2.5% 19%, transparent 20%),
+      conic-gradient(from 25deg, transparent, #fff1d32b, transparent 26% 50%, #fff1d32b, transparent 76%),
+      repeating-radial-gradient(circle, #10100f 0 2%, #252420 2.4%, #10100f 3%);
+    box-shadow: 0 3px 8px #0008;
   }
 
   .release-card__cover {
@@ -806,11 +823,6 @@
   .random-card__shell--spinning {
     transform: rotate(-1deg) scale(0.985);
     box-shadow: 0 32px 80px rgba(2, 6, 23, 0.6);
-  }
-
-  .cover-wall-grid {
-    display: grid;
-    gap: 1rem;
   }
 
   .cover-wall-card {

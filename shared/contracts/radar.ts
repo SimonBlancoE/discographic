@@ -207,6 +207,7 @@ export type RadarLocalDecisionPayload = {
   local: {
     priority: RadarPriority;
     target_price: number | null;
+    keep_target_price?: boolean;
     minimum_condition: RadarMinimumCondition | null;
     note: string;
     hidden: boolean;
@@ -216,7 +217,7 @@ export type RadarLocalDecisionPayload = {
 
 export type RadarLocalDecisionUpdate = {
   priority: RadarPriority;
-  targetPriceEur: number | null;
+  targetPriceEur?: number | null;
   minimumCondition: RadarMinimumCondition | null;
   note: string;
   hidden: boolean;

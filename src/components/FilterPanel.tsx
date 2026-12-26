@@ -1,3 +1,4 @@
+import { useEffect, useId, useState } from 'react';
 import { useI18n } from '../lib/I18nContext';
 import { UNGRADED_CONDITION, type CollectionFilters } from '../../shared/collectionFilters.js';
 import type { CollectionFilterOptions, FilterKey } from '../lib/types';
@@ -10,6 +11,46 @@ type FilterItem = {
 
 function toOptions(values: Array<string | number>, format: (value: string) => string = (value) => value) {
   return values.map((value) => ({ value: String(value), label: format(String(value)) }));
+}
+
+function LabelFilter({ value, labels, onChange }: { value: string; labels: string[]; onChange: (value: string) => void }) {
+  const { t } = useI18n();
+  const id = useId();
+  const [draft, setDraft] = useState(value);
+  useEffect(() => { setDraft(value); }, [value]);
+  const query = draft.trim().toLowerCase();
+  const matches = !query || draft === value ? labels : labels.filter(name => name.toLowerCase().includes(query));
+
+  // Native completion keeps the keyboard and mobile picker. Only mount a
+  // short list, even when thousands of different labels are available.
+  function commit(text: string) {
+    const exact = labels.find(name => name === text) ?? labels.find(name => name.toLowerCase() === text.trim().toLowerCase());
+    const next = text.trim() ? exact ?? value : '';
+    setDraft(next);
+    if (next !== value) onChange(next);
+  }
+  return (
+    <label className="flex min-w-0 flex-col gap-1.5 text-xs uppercase tracking-[0.14em] text-slate-400">
+      <span>{t('collection.label')}</span>
+      <input type="search" value={draft} list={id} placeholder={t('collection.findLabel')} title={t('collection.labelHint')}
+        onChange={event => {
+          const text = event.target.value;
+          setDraft(text);
+          if ((!text || labels.includes(text)) && text !== value) onChange(text);
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Enter') commit(draft);
+          if (event.key === 'Escape') setDraft(value);
+        }}
+        onBlur={() => commit(draft)}
+        className={`field-input min-w-0 normal-case tracking-normal ${value ? 'border-brand-300/50' : ''}`}
+      />
+      <datalist id={id}>{matches.slice(0, 60).map(label => <option key={label} value={label} />)}</datalist>
+      {draft !== value && <span role="status" className="normal-case tracking-normal">
+        {matches.length ? t('collection.labelHint') : t('collection.noLabel')}
+      </span>}
+    </label>
+  );
 }
 
 function FilterPanel({
@@ -30,7 +71,11 @@ function FilterPanel({
     { key: 'style', label: t('collection.style'), options: toOptions(options.styles || []) },
     { key: 'decade', label: t('collection.decade'), options: toOptions(options.decades || [], (value) => `${value}s`) },
     { key: 'format', label: t('collection.format'), options: toOptions(options.formats || []) },
-    { key: 'label', label: t('collection.label'), options: toOptions(options.labels || []) },
+    { key: 'rating', label: t('collection.rating'), options: [
+      ...toOptions([5, 4, 3, 2, 1], value => '★'.repeat(Number(value)) + ' · ' + value),
+      { value: '0', label: t('collection.unrated') },
+    ] },
+    { key: 'label', label: t('collection.label'), options: options.labels?.length > 100 ? [] : toOptions(options.labels || []) },
   ];
 
   if (options.folders?.length) {
@@ -65,8 +110,10 @@ function FilterPanel({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {items.map((item) => (
-          <label key={item.key} className="flex flex-col gap-1.5 text-xs uppercase tracking-[0.14em] text-slate-400">
+        {items.map(item => item.key === 'label' && options.labels?.length > 100 ? (
+          <LabelFilter key="label" labels={options.labels} value={filters.label} onChange={value => onChange('label', value)} />
+        ) : (
+          <label key={item.key} className="flex min-w-0 flex-col gap-1.5 text-xs uppercase tracking-[0.14em] text-slate-400">
             <span>{item.label}</span>
             <select
               value={filters[item.key] || ''}

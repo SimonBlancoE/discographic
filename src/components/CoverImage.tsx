@@ -21,11 +21,12 @@ function CoverImage({ src, fallbackSrc, alt = '', className, placeholderClassNam
   if (!currentSrc) {
     return (
       <span
-        role="img"
-        aria-label={alt}
-        className={`flex items-center justify-center bg-[radial-gradient(circle_at_center,#1e293b_0_16%,#05060a_17%_46%,#1f2937_47%_49%,#05060a_50%)] ${placeholderClassName ?? className ?? ''}`}
+        role={alt ? 'img' : undefined}
+        aria-hidden={!alt}
+        aria-label={alt || undefined}
+        className={`cover-placeholder ${placeholderClassName ?? className ?? ''}`}
       >
-        <span className="h-[14%] w-[14%] rounded-full bg-brand-400 opacity-80" />
+        <span className="cover-placeholder__vinyl" />
       </span>
     );
   }

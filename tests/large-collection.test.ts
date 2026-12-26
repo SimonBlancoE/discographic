@@ -55,6 +55,7 @@ beforeAll(async () => {
     }
   });
   const app = express();
+  app.use(express.json());
   app.use(session({ secret: 'synthetic-only', resave: false, saveUninitialized: false }));
   app.use((req, _res, next) => {
     req.session.userId = userId;
@@ -132,6 +133,9 @@ it('syncs and browses a large collection and Wantlist through the real routes', 
   const wall = await read('/collection/covers?compact=1&facets=0');
   expect(wall.releases).toHaveLength(COLLECTION_SIZE);
   expect(Object.keys(wall.releases[0]).sort()).toEqual(['artist', 'cover_url', 'id', 'title']);
+  const combination = 'search=Session+1&genre=Jazz&style=Fusion&decade=1950&format=Vinyl&label=Label+1';
+  const combinedWall = await read('/collection/covers?compact=1&' + combination);
+  expect(combinedWall.releases).toMatchObject([{ title: 'Session 1', artist: 'Artist 1' }]);
   const combined = 'search=ANGELA&genre=Electronic&style=Ambient&decade=1990&format=CD&label=Label+0';
   expect((await read('/collection/covers?compact=1&' + combined)).releases).toEqual([]);
   const single = 'search=ANGELA&genre=Electronic&style=Ambient&format=CD&label=Label+0&rating=0&folder=1&condition=__ungraded__';
@@ -167,6 +171,24 @@ it('syncs and browses a large collection and Wantlist through the real routes', 
   expect(high.pagination).toMatchObject({ highPriority: 1, total: 1 });
   expect((await read('/radar?page=1&filter=hidden')).items).toMatchObject([{ id: 2 }]);
   expect((await read('/radar/9')).opportunity.collection_match.copy_count).toBe(2);
+  async function saveDecision(patch: Record<string, unknown>, expectedStatus = 200) {
+    const response = await localFetch(origin + '/radar/9?item=1', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ local: { priority: 'high', hidden: false, resolved: false, ...patch } }),
+    });
+    expect(response.status).toBe(expectedStatus);
+    if (expectedStatus === 200) {
+      const data = await response.json();
+      expect(data.items).toHaveLength(1);
+      expect(data.items[0].id).toBe(9);
+    }
+    return read('/radar/9');
+  }
+  expect((await saveDecision({ target_price: 10.42 })).local.target_price_eur).toBe(10.42);
+  expect((await saveDecision({ note: 'New note', target_price: 10, keep_target_price: true })).local)
+    .toMatchObject({ note: 'New note', target_price_eur: 10.42 });
+  expect((await saveDecision({ target_price: false }, 400)).local.target_price_eur).toBe(10.42);
+  expect((await saveDecision({ target_price: null })).local.target_price_eur).toBeNull();
   expect(unexpected).toEqual([]);
   expect(db.pragma('quick_check', { simple: true })).toBe('ok');
 }, 45_000);

@@ -55,11 +55,13 @@ export function createRadarReleaseDraft(item: RadarRelease): RadarReleaseDraft {
   };
 }
 
-export function createRadarReleasePayload(draft: RadarReleaseDraft): RadarLocalDecisionPayload {
+export function createRadarReleasePayload(draft: RadarReleaseDraft, original?: RadarReleaseDraft | null): RadarLocalDecisionPayload {
   return {
     local: {
       priority: draft.priority,
       target_price: draft.targetPrice.trim() ? Number(draft.targetPrice) : null,
+      // Saving a note must never round-trip an unchanged price through FX.
+      ...(original && original.targetPrice === draft.targetPrice ? { keep_target_price: true } : {}),
       minimum_condition: draft.minimumCondition || null,
       note: draft.note,
       hidden: draft.hidden,

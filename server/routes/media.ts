@@ -73,12 +73,13 @@ router.get('/cover/:id', async (req, res) => {
 
 router.get('/tapete', async (req, res) => {
   const userId = req.session.userId!;
+  const poster = req.query.layout === 'poster';
   const requestedMaxSize = Number.parseInt(String(req.query.maxSize ?? ''), 10);
-  const maxSize = Math.min(10000, Math.max(1000, Number.isFinite(requestedMaxSize) ? requestedMaxSize : 7200));
+  const maxSize = Math.min(poster ? 3600 : 10000, Math.max(1000, Number.isFinite(requestedMaxSize) ? requestedMaxSize : 7200));
   const { clause, params } = buildReleaseFilterWhere({
     userId,
     filters: req.query,
-    baseClauses: ["cover_url IS NOT NULL", "cover_url != ''"],
+    baseClauses: poster ? [] : ["cover_url IS NOT NULL", "cover_url != ''"],
     mediaFieldId: getCollectionFieldMap(userId).mediaFieldId
   });
 
@@ -96,11 +97,11 @@ router.get('/tapete', async (req, res) => {
   const scope = createUserJobScope(userId);
   res.once('close', scope.cancel);
   try {
-    const result = await generateTapeteImage({ releases, userId, maxSize, scope });
+    const result = await generateTapeteImage({ releases, userId, maxSize, scope, poster });
 
     res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Content-Disposition', `attachment; filename="discographic-mat-${new Date().toISOString().slice(0, 10)}.jpg"`);
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Cache-Control', 'private, no-store');
     return res.send(result);
   } catch (error) {
     if (scope.stopped) return;

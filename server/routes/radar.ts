@@ -227,6 +227,9 @@ async function parseTargetPriceEur(userId: number, value: unknown): Promise<numb
     return null;
   }
 
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) {
+    throw new Error('target_price must be a non-negative number');
+  }
   const parsedTargetPrice = Number(value);
   if (!Number.isFinite(parsedTargetPrice) || parsedTargetPrice < 0) {
     throw new Error('target_price must be a non-negative number');
@@ -250,7 +253,7 @@ async function parseRadarUpdatePayload(userId: number, payload: unknown): Promis
   }
 
   const note = parseRadarNote(local.note);
-  const targetPriceEur = await parseTargetPriceEur(userId, local.target_price);
+  const targetPriceEur = local.keep_target_price === true ? undefined : await parseTargetPriceEur(userId, local.target_price);
 
   return {
     priority,
@@ -359,7 +362,7 @@ router.post('/wantlist/apply', async (req, res) => {
 
     return res.json({
       ok: true,
-      radar: await serializeRadar(userId),
+      radar: await serializeRadar(userId, undefined, req.query.page ? req.query : undefined),
       result: applied,
     });
   } catch (error) {

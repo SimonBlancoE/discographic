@@ -1,11 +1,12 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
-import { Link, useBeforeUnload, useBlocker, useParams } from 'react-router';
+import { Link, useBeforeUnload, useBlocker, useLocation, useParams } from 'react-router';
 import {
   type RadarCollectionMatch,
   type RadarMinimumCondition,
   type RadarPriority,
   type RadarRelease,
 } from '../../shared/contracts/radar.js';
+import CoverImage from '../components/CoverImage';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/I18nContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -47,9 +48,11 @@ type RadarDetailFrameProps = {
 };
 
 function RadarDetailFrame({ children, t }: RadarDetailFrameProps) {
+  const { state } = useLocation();
+  const search = typeof state?.search === 'string' && state.search.startsWith('?') ? state.search : '';
   return (
-    <section className="glass-panel mx-auto max-w-5xl space-y-6 p-8">
-      <Link to="/radar" data-radar-detail-back="true" className="inline-flex items-center gap-2 text-sm text-brand-200 transition hover:text-brand-100">
+    <section className="mx-auto max-w-5xl space-y-5 wrap-anywhere">
+      <Link to={`/radar${search}`} data-radar-detail-back="true" className="inline-flex items-center gap-2 text-sm text-brand-200 transition hover:text-brand-100">
         {t('radar.detailBack')}
       </Link>
       {children}
@@ -136,6 +139,8 @@ function RadarReleaseDetail() {
   const [notFound, setNotFound] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [draft, setDraft] = useState<RadarReleaseDraft | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [priceInvalid, setPriceInvalid] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const savedDraft = release ? createRadarReleaseDraft(release) : null;
@@ -153,6 +158,7 @@ function RadarReleaseDetail() {
         setLoadFailed(false);
         setNotFound(false);
         setSaveFailed(false);
+        setPriceInvalid(false);
         const payload = await api.getRadarRelease(id);
 
         if (cancelled) {
@@ -197,10 +203,10 @@ function RadarReleaseDetail() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, retry]);
 
   async function handleSave() {
-    if (release?.id == null || !draft || !hasUnsavedChanges) {
+    if (release?.id == null || !draft || !hasUnsavedChanges || saving || priceInvalid) {
       return;
     }
 
@@ -208,7 +214,7 @@ function RadarReleaseDetail() {
     setSaveFailed(false);
 
     try {
-      const nextRadar = await api.updateRadarRelease(release.id, createRadarReleasePayload(draft));
+      const nextRadar = await api.updateRadarRelease(release.id, createRadarReleasePayload(draft, savedDraft));
       const updatedRelease = nextRadar.items.find((item) => item.id === release.id);
       const nextRelease = updatedRelease ?? (await api.getRadarRelease(release.id));
       setRelease(nextRelease);
@@ -238,8 +244,9 @@ function RadarReleaseDetail() {
   if (loadFailed) {
     return (
       <RadarDetailFrame t={t}>
-        <div className="rounded-3xl border border-rose-300/20 bg-rose-950/20 p-8 text-center text-rose-100">
-          {t('radar.detailLoadFailed')}
+        <div role="alert" className="glass-panel space-y-3 p-6 text-center text-rose-100">
+          <p>{t('radar.detailLoadFailed')}</p>
+          <button type="button" className="secondary-button" onClick={() => setRetry(value => value + 1)}>{t('app.errorRetry')}</button>
         </div>
       </RadarDetailFrame>
     );
@@ -263,11 +270,13 @@ function RadarReleaseDetail() {
 
   return (
     <RadarDetailFrame t={t}>
-      <div className="rounded-3xl border border-white/10 bg-slate-950/35 p-6">
+      <div className="glass-panel p-4 sm:p-6">
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-          <div className="space-y-3">
+          <CoverImage src={release.cover_url} alt={release.title}
+            className="size-28 shrink-0 rounded-xl border border-white/10 object-cover sm:size-36" />
+          <div className="min-w-0 flex-1 space-y-3">
             <div>
-              <h1 className="font-display text-3xl text-white">{release.artist} - {release.title}</h1>
+              <h1 className="font-display text-2xl font-semibold text-white sm:text-3xl">{release.artist} - {release.title}</h1>
               <p className="mt-2 text-sm text-slate-300">#{release.release_id}{release.year ? ` • ${release.year}` : ''}</p>
             </div>
             {getCollectionLink(release, collectionMatch, t)}
@@ -305,7 +314,8 @@ function RadarReleaseDetail() {
         </div>
       </div>
 
-      <div className="rounded-3xl border border-white/10 bg-slate-950/30 p-6">
+      <fieldset disabled={saving} aria-busy={saving} className="glass-panel min-w-0 p-4 sm:p-6">
+        <p className="mb-5 text-sm text-slate-400">{t('radar.detailLocal')}</p>
         <div className="grid gap-4 md:grid-cols-2">
           <label className="space-y-2 text-sm text-slate-200">
             <span>{t('radar.priority')}</span>
@@ -332,12 +342,15 @@ function RadarReleaseDetail() {
               min="0"
               name={`radar-target-price-${releaseKey}`}
               value={draft.targetPrice}
+              aria-invalid={priceInvalid}
               onInput={(event) => {
                 const target = event.target as HTMLInputElement;
+                setPriceInvalid(!target.validity.valid);
                 updateDraft({ targetPrice: target.value });
               }}
               className="w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-3 text-white"
             />
+            {priceInvalid && <span role="alert" className="block text-sm text-rose-200">{t('radar.priceInvalid')}</span>}
           </label>
 
           <label className="space-y-2 text-sm text-slate-200">
@@ -400,19 +413,19 @@ function RadarReleaseDetail() {
             type="button"
             data-radar-save={String(releaseKey)}
             onClick={() => void handleSave()}
-            disabled={saving || !hasUnsavedChanges}
+            disabled={saving || priceInvalid || !hasUnsavedChanges}
             className="primary-button inline-flex items-center justify-center disabled:opacity-60"
           >
             {saving ? t('radar.saving') : t('radar.save')}
           </button>
           <div className="space-y-1 text-sm md:text-right">
-            <p data-radar-save-status={String(releaseKey)} className={saveStatus.className}>
+            <p role="status" data-radar-save-status={String(releaseKey)} className={saveStatus.className}>
               {t(saveStatus.labelKey)}
             </p>
             {saveFailed ? <p className="text-rose-200">{t('radar.saveFailed')}</p> : null}
           </div>
         </div>
-      </div>
+      </fieldset>
     </RadarDetailFrame>
   );
 }

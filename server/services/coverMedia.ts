@@ -263,43 +263,58 @@ export async function generateTapeteImage({
   releases,
   userId,
   maxSize,
+  poster = false,
   scope = createUserJobScope(Number(userId)),
 }: {
   releases: ReleaseCover[];
   userId: string | number;
   maxSize: number;
+  poster?: boolean;
   scope?: UserJobScope;
 }): Promise<Buffer> {
   scope.assertCurrent();
   if (!releases.length) throw new Error('No covers available');
   const rawTileSize = Math.max(1, Math.floor(computeOptimalTileSize(releases.length, maxSize, maxSize)));
-  const variant = selectTapeteVariant(rawTileSize);
-  const tileSize = Math.min(rawTileSize, COVER_VARIANTS[variant].width);
-  const cols = Math.min(releases.length, Math.max(1, Math.floor(maxSize / tileSize)));
-  const width = cols * tileSize;
-  const height = Math.ceil(releases.length / cols) * tileSize;
+  const variant = poster && rawTileSize <= COVER_VARIANTS.poster.width ? 'poster' : selectTapeteVariant(rawTileSize);
+  const pitch = Math.min(rawTileSize, COVER_VARIANTS[variant].width);
+  const tileSize = poster ? Math.max(1, Math.floor(pitch * 0.94)) : pitch;
+  const cols = Math.min(releases.length, Math.max(1, Math.floor(maxSize / pitch)));
+  const width = (cols - 1) * pitch + tileSize;
+  const height = (Math.ceil(releases.length / cols) - 1) * pitch + tileSize;
   // Hold a single output raster and one decoded tile, not thousands of JPEG
   // buffers and libvips compositing layers. Missing images keep their slot.
-  const pixels = Buffer.alloc(width * height * 3, Buffer.from([3, 7, 18]));
+  const pixels = Buffer.alloc(width * height * 3, Buffer.from(poster ? [20, 20, 19] : [3, 7, 18]));
+  const placeholder = poster ? await sharp(Buffer.from(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="${tileSize}" height="${tileSize}" viewBox="0 0 100 100">
+      <rect width="100" height="100" fill="#282521"/>
+      <circle cx="50" cy="50" r="40" fill="#10100f" stroke="#413d33"/>
+      <circle cx="50" cy="50" r="13" fill="#d1a45a"/>
+      <circle cx="50" cy="50" r="2" fill="#10100f"/>
+    </svg>`)).removeAlpha().raw().toBuffer() : null;
   let drawn = 0;
   for (const [index, release] of releases.entries()) {
     scope.assertCurrent();
-    try {
-      const path = await ensureCachedCover({ release, userId, variant, scope });
-      const tile = await sharp(path).resize(tileSize, tileSize, { fit: 'cover' })
-        .toColourspace('srgb').removeAlpha().raw().toBuffer();
-      const left = (index % cols) * tileSize;
-      const top = Math.floor(index / cols) * tileSize;
-      for (let y = 0; y < tileSize; y++) {
-        const offset = y * tileSize * 3;
-        tile.copy(pixels, ((top + y) * width + left) * 3, offset, offset + tileSize * 3);
+    let tile = placeholder;
+    if (release.cover_url) {
+      try {
+        const path = await ensureCachedCover({ release, userId, variant, scope });
+        tile = await sharp(path).resize(tileSize, tileSize, { fit: 'cover' })
+          .toColourspace('srgb').removeAlpha().raw().toBuffer();
+        drawn++;
+      } catch {
+        scope.assertCurrent();
       }
-      drawn++;
-    } catch {
-      scope.assertCurrent();
+    }
+    if (!tile) continue;
+    const left = (index % cols) * pitch;
+    const top = Math.floor(index / cols) * pitch;
+    for (let y = 0; y < tileSize; y++) {
+      const offset = y * tileSize * 3;
+      tile.copy(pixels, ((top + y) * width + left) * 3, offset, offset + tileSize * 3);
     }
   }
-  if (!drawn) throw new Error('No covers available');
+  if (!drawn && !poster) throw new Error('No covers available');
+  scope.assertCurrent();
   const output = await sharp(pixels, { raw: { width, height, channels: 3 } })
     .jpeg({ quality: 96 }).toBuffer();
   scope.assertCurrent();

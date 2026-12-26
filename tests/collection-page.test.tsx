@@ -141,14 +141,19 @@ function createCollectionResponse(
   };
 }
 
-async function renderCollection() {
+function typeSearch(input: HTMLInputElement, text: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, text);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+async function renderCollection(path = '/collection') {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
 
   await act(async () => {
     root?.render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <Collection />
       </MemoryRouter>,
     );
@@ -295,5 +300,90 @@ describe('Collection page', () => {
     expect(text).toContain('Newest GBP collection');
     expect(text).not.toContain('Stale USD collection');
     expect(text).toContain('Page 2 of 1');
+  });
+
+  it('uses the URL once per change, preserves facets and jumps directly into a 12,037-copy collection', async () => {
+    const first = createCollectionResponse('Rating results', 14, 'EUR');
+    first.pagination = { page: 14, total: 12_037, totalPages: 241, limit: 50 };
+    first.filters.labels = Array.from({ length: 3_200 }, (_, index) => 'Label ' + index);
+    const last = { ...first, filters: undefined, pagination: { ...first.pagination, page: 241 } };
+    getCollection.mockResolvedValueOnce(first).mockResolvedValueOnce(last).mockResolvedValueOnce(first);
+    const rendered = await renderCollection('/collection?rating=0&sort=community_have&order=desc&page=14&limit=50');
+    expect(getCollection).toHaveBeenCalledTimes(1);
+    expect(getCollection.mock.calls[0][0]).toEqual({
+      page: 14, limit: 50, currency: 'EUR', rating: '0', sortBy: 'community_have', sortOrder: 'desc',
+    });
+    const page = rendered.querySelector<HTMLInputElement>('input[name="page"]')!;
+    page.value = '999';
+    await act(async () => { page.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(getCollection).toHaveBeenCalledTimes(2);
+    expect(getCollection.mock.calls[1][0]).toMatchObject({ page: 241, limit: 50, facets: 0, rating: '0' });
+    expect(rendered.textContent).toContain('Page 241 of 241');
+    const toggle = rendered.querySelector<HTMLButtonElement>('[aria-controls="collection-filters"]')!;
+    await act(async () => { toggle.click(); });
+    expect(rendered.querySelectorAll('datalist option').length).toBe(60);
+    const input = rendered.querySelector<HTMLInputElement>('input[list]')!;
+    await act(async () => { typeSearch(input, 'Label 3199'); });
+    expect(getCollection).toHaveBeenCalledTimes(3);
+    expect(getCollection.mock.calls[2][0]).toMatchObject({ page: 1, facets: 0, label: 'Label 3199', rating: '0' });
+    const print = rendered.querySelector<HTMLAnchorElement>('a[href^="/collection/print"]')!;
+    expect(print.search).toContain('rating=0');
+    expect(print.search).toContain('sortBy=community_have');
+  });
+
+  it('debounces a search, retains a newly applied filter and aborts the previous request', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = createCollectionResponse('Search results', 1, 'EUR');
+      first.filters.genres = ['Jazz'];
+      getCollection.mockResolvedValue(first);
+      const rendered = await renderCollection();
+      const search = rendered.querySelector<HTMLInputElement>('input[type=search]')!;
+      await act(async () => { typeSearch(search, 'angela verano'); });
+      await act(async () => { rendered.querySelector<HTMLButtonElement>('[aria-controls="collection-filters"]')!.click(); });
+      const genre = rendered.querySelector<HTMLSelectElement>('#collection-filters select')!;
+      await act(async () => { genre.value = 'Jazz'; genre.dispatchEvent(new Event('change', { bubbles: true })); });
+      expect(getCollection).toHaveBeenCalledTimes(2);
+      await act(async () => { await vi.advanceTimersByTimeAsync(310); });
+      expect(getCollection).toHaveBeenCalledTimes(3);
+      expect(getCollection.mock.calls[1][1].aborted).toBe(true);
+      expect(getCollection.mock.calls[2][0]).toMatchObject({ search: 'angela verano', genre: 'Jazz' });
+      await act(async () => { search.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' })); });
+      expect(getCollection.mock.calls[3][0]).not.toHaveProperty('search');
+      expect(getCollection.mock.calls[3][0]).toMatchObject({ genre: 'Jazz' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears a rating from the grid, locks while saving and refills the filtered page after confirmation', async () => {
+    const first = createCollectionResponse('Rated copy', 1, 'EUR');
+    first.releases[0].rating = 4;
+    const saved = createDeferred<CollectionRelease>();
+    updateRelease.mockReturnValueOnce(saved.promise);
+    getCollection.mockResolvedValueOnce(first).mockResolvedValueOnce(createCollectionResponse('Another copy', 1, 'EUR'));
+    const rendered = await renderCollection('/collection?rating=4');
+    const clear = rendered.querySelector<HTMLButtonElement>('article [aria-label="collection.clearRating"]')!;
+    expect(clear.closest('a')).toBeNull();
+    await act(async () => { clear.click(); });
+    expect(clear.disabled).toBe(true);
+    expect(updateRelease).toHaveBeenCalledWith(1, { rating: 0 });
+    expect(getCollection).toHaveBeenCalledTimes(1);
+    await act(async () => { saved.resolve({ ...first.releases[0], rating: 0 }); await saved.promise; });
+    expect(getCollection).toHaveBeenCalledTimes(2);
+    expect(rendered.textContent).toContain('Another copy');
+  });
+
+  it('restores a rejected rating without loading remote detail or losing another edit', async () => {
+    const first = createCollectionResponse('Two copies', 1, 'EUR');
+    first.releases.push(createRelease({ id: 2, rating: 1 }));
+    getCollection.mockResolvedValue(first);
+    updateRelease.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(createRelease({ id: 2, rating: 5 }));
+    const rendered = await renderCollection();
+    const stars = rendered.querySelectorAll<HTMLButtonElement>('article button[aria-pressed]');
+    await act(async () => { stars[4].click(); stars[9].click(); });
+    expect(stars[4].getAttribute('aria-pressed')).toBe('false');
+    expect(stars[9].getAttribute('aria-pressed')).toBe('true');
+    expect(getCollection).toHaveBeenCalledTimes(1);
   });
 });

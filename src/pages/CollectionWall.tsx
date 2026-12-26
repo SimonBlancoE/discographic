@@ -1,60 +1,63 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import CoverWall from '../components/CoverWall';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
 import { getErrorMessage } from '../lib/errors';
 import { useI18n } from '../lib/I18nContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
-import type { WallRelease } from '../../shared/contracts/release.js';
-import type { CollectionFilterOptions } from '../lib/types';
+import { createCollectionFilters, getActiveCollectionFilters } from '../../shared/collectionFilters.js';
+import type { WallCollectionResponse } from '../lib/types';
 
 function CollectionWall() {
   const { accountUnavailable, discogsConfigured } = useAuth();
   const { t } = useI18n();
   useDocumentTitle(t('nav.wall'));
-  const [releases, setReleases] = useState<WallRelease[]>([]);
-  const [filters, setFilters] = useState<CollectionFilterOptions>({
-    genres: [],
-    styles: [],
-    decades: [],
-    formats: [],
-    labels: [],
+  const [params, setParams] = useSearchParams();
+  const filters = useMemo(() => createCollectionFilters(params), [params]);
+  const [wall, setWall] = useState<WallCollectionResponse>({
+    releases: [], filters: { genres: [], styles: [], decades: [], formats: [], labels: [] },
   });
+  const hasFacets = useRef(false);
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!discogsConfigured || accountUnavailable) {
-      setLoading(false);
-      return;
-    }
-
-    api.getCollectionCovers()
-      .then((payload) => {
-        setReleases(payload.releases || []);
-        setFilters(payload.filters || {});
+    if (!discogsConfigured || accountUnavailable) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    api.getCollectionCovers({
+      ...getActiveCollectionFilters(filters), ...(hasFacets.current ? { facets: 0 } : {}),
+    }, controller.signal)
+      .then(payload => {
+        if (controller.signal.aborted) return;
+        if (payload.filters) hasFacets.current = true;
+        setWall(current => ({ releases: payload.releases, filters: payload.filters ?? current.filters }));
       })
-      .catch((nextError) => setError(getErrorMessage(nextError, t('client.networkError'))))
-      .finally(() => setLoading(false));
-  }, [discogsConfigured, accountUnavailable]);
+      .catch(reason => {
+        if (!controller.signal.aborted) setError(getErrorMessage(reason, t('client.networkError')));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [discogsConfigured, accountUnavailable, filters, attempt]);
 
-  if (accountUnavailable) {
-    return <div className="glass-panel p-8 text-center text-amber-100">{t('wall.accountUnavailable')}</div>;
+  if (accountUnavailable || !discogsConfigured) {
+    return (
+      <div className="glass-panel space-y-4 p-8 text-center text-slate-300">
+        <p>{t(accountUnavailable ? 'wall.accountUnavailable' : 'wall.configure')}</p>
+        <Link to="/settings" className="secondary-button">{t('nav.settings')}</Link>
+      </div>
+    );
   }
 
-  if (!discogsConfigured) {
-    return <div className="glass-panel p-8 text-center text-slate-300">{t('wall.configure')}</div>;
-  }
-
-  if (loading) {
-    return <div className="glass-panel p-8 text-center text-slate-300">{t('wall.loading')}</div>;
-  }
-
-  if (error) {
-    return <div className="glass-panel p-8 text-center text-rose-300">{error}</div>;
-  }
-
-  return <CoverWall releases={releases} filters={filters} />;
+  return (
+    <CoverWall wall={wall} filters={filters} onChange={next => setParams(getActiveCollectionFilters(next), { replace: true })}
+      loading={loading} error={error} onRetry={() => setAttempt(value => value + 1)} />
+  );
 }
 
 export default CollectionWall;

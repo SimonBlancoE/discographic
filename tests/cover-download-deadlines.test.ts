@@ -189,3 +189,17 @@ it('composes a bounded mat from existing thumbnails and keeps missing tiles dark
   expect(data[300 * 3]).toBeLessThan(12);
   expect(data.at(-1)).toBeGreaterThan(245);
 });
+
+it('composes the complete poster with placeholders and no remote lookup for missing covers', async () => {
+  const transport = vi.fn(async () => image());
+  vi.stubGlobal('fetch', transport);
+  const releases = Array.from({ length: 12_037 }, (_, index) => ({ id: index + 1, cover_url: index ? null : url }));
+  const bytes = await generateTapeteImage({ userId: 55, releases, maxSize: 1_600, poster: true });
+  const { data, info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+  expect(info.width).toBeLessThanOrEqual(1_600);
+  expect(info.height).toBeLessThanOrEqual(1_600);
+  expect(info.height).toBeGreaterThan(1_400);
+  expect(transport).toHaveBeenCalledOnce();
+  expect(data[0]).toBeGreaterThan(240);
+  expect(data[20 * 3]).toBeLessThan(80);
+});

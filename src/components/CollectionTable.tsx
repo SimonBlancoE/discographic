@@ -112,7 +112,7 @@ const RENDERERS: Record<ColumnId, Renderer> = {
           </span>
           {localCoverUrl ? (
             <span className="cover-peek absolute left-16 top-1/2 z-20 hidden w-40 -translate-y-1/2 rounded-2xl border border-white/10 bg-slate-950/90 p-2 shadow-[0_24px_60px_rgba(2,6,23,0.48)] backdrop-blur-xl lg:block">
-               <img src={localCoverUrl} alt={t('collection.coverExpanded', { title: release.title })} className="aspect-square w-full rounded-[16px] object-cover" />
+               <img loading="lazy" decoding="async" src={localCoverUrl} alt={t('collection.coverExpanded', { title: release.title })} className="aspect-square w-full rounded-[16px] object-cover" />
             </span>
           ) : null}
         </Link>
@@ -150,8 +150,9 @@ const RENDERERS: Record<ColumnId, Renderer> = {
   },
   rating: {
     header: (t, sortProps) => <SortButton label={t('collection.rating')} column="rating" {...sortProps} />,
-    cell: (release, { onUpdate }) => (
-      <StarRating compact value={release.rating} onChange={(rating) => onUpdate(release, { rating })} />
+    cellClass: 'min-w-[188px]',
+    cell: (release, { onUpdate, t }) => (
+      <StarRating compact label={`${t('collection.rating')} · ${release.artist} – ${release.title}`} value={release.rating} onChange={(rating) => onUpdate(release, { rating })} />
     ),
   },
   notes: {
@@ -227,8 +228,8 @@ function CollectionTable({
 
   return (
     <div className="glass-panel overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="min-w-full text-left text-sm">
+      <div className="overflow-x-auto" role="region" aria-label={t('collection.viewTable')} tabIndex={0}>
+        <table className="min-w-full text-left text-sm [&_td]:max-w-72 [&_td]:wrap-anywhere">
           <thead className="border-b border-white/5 bg-white/2 text-xs uppercase tracking-[0.12em] text-slate-400">
             <tr>
               {activeColumns.map((col) => (

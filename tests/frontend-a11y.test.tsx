@@ -78,7 +78,8 @@ describe('StarRating accessibility', () => {
   it('exposes a labelled group and a pressed state with a value label per star', async () => {
     const rendered = await render(<StarRating value={3} onChange={() => {}} />);
     const group = rendered.querySelector('[role="group"]');
-    const stars = Array.from(rendered.querySelectorAll('button'));
+    const stars = Array.from(rendered.querySelectorAll('button[aria-pressed]'));
+    expect(rendered.querySelector('button[aria-label="collection.clearRating"]')).not.toBeNull();
 
     expect(group?.getAttribute('aria-label')).toBe('collection.rating');
     expect(stars).toHaveLength(5);

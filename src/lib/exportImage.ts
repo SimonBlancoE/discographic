@@ -1,4 +1,4 @@
-import { toBlob, toJpeg } from 'html-to-image';
+import { toBlob } from 'html-to-image';
 
 type ExportOptions = {
   quality?: number;
@@ -68,22 +68,6 @@ async function createBlob(node: HTMLElement, options: ExportOptions = {}): Promi
   }
 }
 
-async function createJpegDataUrl(node: HTMLElement, options: ExportOptions = {}): Promise<string> {
-  const prepared = await prepareClone(node);
-
-  try {
-    return await toJpeg(prepared.clone, {
-      cacheBust: true,
-      pixelRatio: 1.6,
-      quality: 0.9,
-      backgroundColor: '#030712',
-      ...options
-    });
-  } finally {
-    prepared.cleanup();
-  }
-}
-
 function triggerDownload(href: string, filename: string): void {
   const link = document.createElement('a');
   link.href = href;
@@ -93,7 +77,7 @@ function triggerDownload(href: string, filename: string): void {
   link.remove();
 }
 
-function downloadBlob(blob: Blob, filename: string): void {
+export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   try {
     triggerDownload(url, filename);
@@ -107,8 +91,34 @@ export async function downloadNodeAsPng(node: HTMLElement, filename: string): Pr
   downloadBlob(await createBlob(node), filename);
 }
 
-export async function downloadNodeAsJpeg(node: HTMLElement, filename: string, options: ExportOptions = {}): Promise<void> {
-  triggerDownload(await createJpegDataUrl(node, options), filename);
+// The server composites the same filtered copies as the interactive wall.
+// Only the finished image and its localized header need a browser surface.
+export async function addPosterHeader(image: Blob, label: string, count: string, quality: number) {
+  const bitmap = await createImageBitmap(image);
+  try {
+    const canvas = document.createElement('canvas');
+    const margin = Math.max(10, Math.round(bitmap.width / 60));
+    const font = Math.max(14, Math.round(bitmap.width / 45));
+    canvas.width = bitmap.width + margin * 2;
+    canvas.height = bitmap.height + margin * 3 + font;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas unavailable');
+    context.fillStyle = '#141413';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, margin, margin * 2 + font);
+    context.fillStyle = '#dfbd7e';
+    context.font = `bold ${font}px "Space Grotesk", sans-serif`;
+    context.fillText(label, margin, margin + font, bitmap.width * 0.6);
+    context.textAlign = 'right';
+    context.fillStyle = '#f6ecd8';
+    context.font = `${font}px Outfit, sans-serif`;
+    context.fillText(count, margin + bitmap.width, margin + font, bitmap.width * 0.38);
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('JPEG unavailable')), 'image/jpeg', quality);
+    });
+  } finally {
+    bitmap.close();
+  }
 }
 
 export async function shareNodeAsPng(node: HTMLElement, filename: string, shareTitle: string): Promise<'shared' | 'downloaded'> {

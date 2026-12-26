@@ -260,14 +260,14 @@ vi.mock('../src/lib/api', () => ({
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
-async function renderRadar() {
+async function renderRadar(path = '/radar') {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
 
   await act(async () => {
     root?.render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <Radar />
       </MemoryRouter>,
     );
@@ -503,6 +503,39 @@ describe('Radar page', () => {
     root = null;
     container?.remove();
     container = null;
+  });
+
+  it('uses server totals, resets the page on search and ignores late page responses', async () => {
+    authState.capabilities.canUseRadar = true;
+    const first = {
+      ...createRadarResponse([createRadarRelease({ id: 1, release_id: 1, title: 'First want', artist: 'One' })], { total: 2603, active: 2602 }),
+      pagination: { page: 8, limit: 50, total: 2602, totalPages: 53, highPriority: 205, inCollection: 1302 },
+    };
+    let finish!: (value: typeof first) => void;
+    const second = new Promise<typeof first>(resolve => { finish = resolve; });
+    const final = {
+      ...first, items: [], pagination: { ...first.pagination, page: 1, total: 0, totalPages: 1 },
+    };
+    getRadar.mockResolvedValueOnce(first).mockReturnValueOnce(second).mockResolvedValueOnce(final);
+    const rendered = await renderRadar('/radar?page=8&limit=50&sort=artist');
+    expect(getRadar.mock.calls[0][0]).toMatchObject({ page: 8, limit: 50, sort: 'artist' });
+    expect(rendered.querySelector('[data-radar-filter="high_priority"]')?.textContent).toContain('205');
+    expect(rendered.querySelector('[data-radar-filter="in_collection"]')?.textContent).toContain('1302');
+    await clickRadarFilter(rendered, 'high_priority');
+    expect(getRadar.mock.calls[1][0]).toMatchObject({ page: 1, filter: 'high_priority' });
+    const search = rendered.querySelector<HTMLInputElement>('[role="search"] input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(search, 'rare pressing');
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { search.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' })); });
+    expect(getRadar.mock.calls[1][1].aborted).toBe(true);
+    expect(getRadar.mock.calls[2][0]).toMatchObject({ page: 1, limit: 50, filter: 'high_priority', search: 'rare pressing' });
+    await act(async () => { finish(first); await second; });
+    expect(rendered.textContent).not.toContain('First want');
+    expect(rendered.textContent).toContain(messages['radar.filterEmptyTitle']);
+    expect(rendered.querySelector('[data-radar-getting-started]')).toBeNull();
+    expect(getRadarStatus).toHaveBeenCalledTimes(1);
   });
 
   it('shows a blocked state with a Settings link when the Discogs account is not configured', async () => {
@@ -774,6 +807,7 @@ describe('Radar page', () => {
 
     expect(text).toContain(messages['radar.syncResultTitle']);
     expect(text).toContain('Fresh Pending Want');
+    expect(getRadar).toHaveBeenCalledTimes(2);
     expect(text).not.toContain(messages['radar.filterEmptyTitle']);
   });
 

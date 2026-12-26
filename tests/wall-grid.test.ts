@@ -1,64 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeWallGridMetrics,
-  filterWallReleases,
   getWallCardPosition,
   WALL_GRID_GAP,
   WALL_TITLE_PANEL_HEIGHT
 } from '../src/lib/wallGrid.js';
 
-const releases = [
-  {
-    id: 1,
-    artist: 'Jeff Mills',
-    title: 'Waveform Transmission',
-    year: 1992,
-    genres: ['Electronic'],
-    styles: ['Techno'],
-    formats: [{ name: 'Vinyl' }],
-    labels: [{ name: 'Tresor' }]
-  },
-  {
-    id: 2,
-    artist: 'Herbie Hancock',
-    title: 'Head Hunters',
-    year: 1973,
-    genres: ['Jazz'],
-    styles: ['Jazz-Funk'],
-    formats: [{ name: 'LP' }],
-    labels: [{ name: 'Columbia' }]
-  },
-  {
-    id: 3,
-    artist: 'Surgeon',
-    title: 'Basictonalvocabulary',
-    year: 1997,
-    genres: ['Electronic'],
-    styles: ['Techno'],
-    formats: [{ name: 'Vinyl' }],
-    labels: [{ name: 'Tresor' }]
-  }
-];
-
-describe('wall filtering', () => {
-  it('matches the same filter semantics as the wall UI', () => {
-    const filtered = filterWallReleases(releases, {
-      search: 'surge',
-      genre: 'Electronic',
-      style: 'Techno',
-      decade: '1990',
-      format: 'Vinyl',
-      label: 'Tresor'
-    });
-
-    expect(filtered).toEqual([releases[2]]);
-  });
-
-  it('returns all releases when no filters are active', () => {
-    expect(filterWallReleases(releases, {})).toEqual(releases);
-  });
-});
-
+// Filter parity and the unfiltered result are now exercised against the SQL
+// implementation in large-collection.test.ts, including folder, grade and rating.
 describe('windowed wall grid metrics', () => {
   it('computes a visible range from viewport and container geometry', () => {
     const metrics = computeWallGridMetrics({

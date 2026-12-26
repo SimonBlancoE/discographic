@@ -12,12 +12,11 @@ import {
 
 function CoverCard({ release, showTitles, style }: { release: WallRelease; showTitles: boolean; style: CSSProperties }) {
   return (
-    <Link to={`/release/${release.id}`} className="cover-wall-card group absolute" style={style}>
+    <Link to={`/release/${release.id}`} title={`${release.artist} – ${release.title}`} aria-label={`${release.artist} – ${release.title}`} className="cover-wall-card group absolute" style={style}>
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-slate-950/70 shadow-[0_18px_40px_rgba(2,6,23,0.32)]">
         <div className="aspect-square overflow-hidden bg-slate-900/80">
           <CoverImage
             src={release.cover_url ? release.wall_cover_url : null}
-            fallbackSrc={release.cover_url}
             alt={release.title}
             className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
             placeholderClassName="h-full w-full"
@@ -79,7 +78,7 @@ function WindowedCoverWallGrid({ releases, size, showTitles }: { releases: WallR
       });
     }
 
-    scheduleMeasure();
+    measure();
 
     const observer = new ResizeObserver(scheduleMeasure);
     if (containerRef.current) {

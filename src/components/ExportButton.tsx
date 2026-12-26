@@ -6,7 +6,7 @@ import Icon from './Icon';
 import type { CollectionFilters } from '../../shared/collectionFilters.js';
 
 type ExportButtonProps = {
-  filters: CollectionFilters & { currency?: string };
+  filters: CollectionFilters & { currency?: string; sortBy?: string; sortOrder?: string };
   disabled?: boolean;
 };
 

@@ -18,7 +18,7 @@ import { getErrorMessage } from '../lib/errors';
 import { formatNumber } from '../lib/format';
 import { useI18n } from '../lib/I18nContext';
 import { useToast } from '../lib/ToastContext';
-import { applyOptimisticReleasePatch } from '../lib/releaseEdits';
+import Pagination, { readPaging } from '../components/Pagination';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { COLLECTION_FILTER_KEYS, createCollectionFilters, getActiveCollectionFilters, UNGRADED_CONDITION } from '../../shared/collectionFilters.js';
 import type { CollectionFilters } from '../../shared/collectionFilters.js';
@@ -36,7 +36,6 @@ import type { CollectionPageResponse, FilterKey, UpdateReleasePatch } from '../l
 type ViewMode = 'grid' | 'table';
 
 const VIEW_MODE_KEY = 'collection_view_mode';
-const SEARCH_DEBOUNCE_MS = 300;
 const SORT_OPTIONS: Array<{ value: TableSortColumn; labelKey: string; defaultOrder: SortOrder }> = [
   { value: 'artist', labelKey: 'collection.artist', defaultOrder: 'asc' },
   { value: 'title', labelKey: 'collection.titleColumn', defaultOrder: 'asc' },
@@ -44,26 +43,42 @@ const SORT_OPTIONS: Array<{ value: TableSortColumn; labelKey: string; defaultOrd
   { value: 'year', labelKey: 'collection.year', defaultOrder: 'desc' },
   { value: 'rating', labelKey: 'collection.rating', defaultOrder: 'desc' },
   { value: 'estimated_value', labelKey: 'collection.price', defaultOrder: 'desc' },
+  { value: 'listing_price_eur', labelKey: 'collection.listingPrice', defaultOrder: 'desc' },
+  { value: 'community_have', labelKey: 'collection.have', defaultOrder: 'desc' },
   { value: 'community_want', labelKey: 'collection.demand', defaultOrder: 'desc' },
 ];
-const SORT_COLUMNS = new Set<string>([...SORT_OPTIONS.map((option) => option.value), 'listing_price_eur', 'community_have']);
 
-function readSort(params: URLSearchParams): { sortBy: TableSortColumn; sortOrder: SortOrder; page: number } {
-  const sortBy = SORT_COLUMNS.has(params.get('sort') || '') ? params.get('sort') as TableSortColumn : 'artist';
-  const sortOrder = params.get('order') === 'desc' ? 'desc' : 'asc';
-  const page = Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1);
-  return { sortBy, sortOrder, page };
+function sortOption(column: string | null) {
+  return SORT_OPTIONS.find(option => option.value === column) ?? SORT_OPTIONS[0];
 }
 
-function buildSearchParams(filters: CollectionFilters, sortBy: TableSortColumn, sortOrder: SortOrder, page: number): URLSearchParams {
+type BrowseState = {
+  filters: CollectionFilters;
+  sortBy: TableSortColumn;
+  sortOrder: SortOrder;
+  page: number;
+  limit: number;
+};
+
+function readBrowseState(params: URLSearchParams): BrowseState {
+  const sort = sortOption(params.get('sort'));
+  const order = params.get('order');
+  return {
+    filters: createCollectionFilters(params),
+    sortBy: sort.value,
+    sortOrder: order === 'desc' || order === 'asc' ? order : sort.defaultOrder,
+    ...readPaging(params),
+  };
+}
+
+function buildSearchParams({ filters, sortBy, sortOrder, page, limit }: BrowseState): URLSearchParams {
   const params = new URLSearchParams(getActiveCollectionFilters(filters));
   if (sortBy !== 'artist' || sortOrder !== 'asc') {
     params.set('sort', sortBy);
     params.set('order', sortOrder);
   }
-  if (page > 1) {
-    params.set('page', String(page));
-  }
+  if (page > 1) params.set('page', String(page));
+  if (limit !== COLLECTION_PAGE_LIMIT) params.set('limit', String(limit));
   return params;
 }
 
@@ -100,12 +115,12 @@ function Collection() {
   useDocumentTitle(t('nav.collection'));
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialSort = readSort(searchParams);
-  const [filters, setFilters] = useState<CollectionFilters>(() => createCollectionFilters(searchParams));
-  const [searchDraft, setSearchDraft] = useState(() => createCollectionFilters(searchParams).search);
-  const [page, setPage] = useState(initialSort.page);
-  const [sortBy, setSortBy] = useState<TableSortColumn>(initialSort.sortBy);
-  const [sortOrder, setSortOrder] = useState<SortOrder>(initialSort.sortOrder);
+  // The URL is the single source of truth for navigation, shared links and saved views.
+  const browse = useMemo(() => readBrowseState(searchParams), [searchParams]);
+  const { filters, page, limit, sortBy, sortOrder } = browse;
+  const [reloadKey, setReloadKey] = useState(0);
+  const loadedFacets = useRef(false);
+  const activeRequest = useRef<AbortController | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -114,7 +129,7 @@ function Collection() {
     displayCurrency: DEFAULT_CURRENCY,
     pagination: {
       page: 1,
-      limit: 20,
+      limit: COLLECTION_PAGE_LIMIT,
       total: 0,
       totalPages: 1,
     },
@@ -136,50 +151,46 @@ function Collection() {
   const [savedViewName, setSavedViewName] = useState('');
   const [selectedSavedViewId, setSelectedSavedViewId] = useState('');
   const saveColumnsTimer = useRef<ReturnType<typeof window.setTimeout> | null>(null);
-  const collectionLoadSequence = useRef(0);
   const [displayCurrency, setDisplayCurrency] = useState<Currency>(currency || DEFAULT_CURRENCY);
 
   useEffect(() => {
     setDisplayCurrency(currency || DEFAULT_CURRENCY);
   }, [currency]);
 
-  const load = useCallback(async (
-    nextPage = page,
-    nextFilters = filters,
-    nextSortBy = sortBy,
-    nextSortOrder = sortOrder,
-    nextCurrency = displayCurrency,
-  ): Promise<void> => {
-    const requestSequence = collectionLoadSequence.current + 1;
-    collectionLoadSequence.current = requestSequence;
+  function reload() {
+    loadedFacets.current = false;
+    setReloadKey(key => key + 1);
+  }
 
-    try {
-      setLoading(true);
-      const response = await api.getCollection({
-        ...nextFilters,
-        page: nextPage,
-        limit: COLLECTION_PAGE_LIMIT,
-        sortBy: nextSortBy,
-        sortOrder: nextSortOrder,
-        currency: nextCurrency
-      });
-      if (collectionLoadSequence.current === requestSequence) {
-        setPayload(response);
-        setLoadError('');
-        setHasLoaded(true);
-      }
-    } catch (error) {
-      if (collectionLoadSequence.current === requestSequence) {
-        const message = t('collection.loadError', { error: getErrorMessage(error, t('client.networkError')) });
-        setLoadError(message);
-        toast.error(message);
-      }
-    } finally {
-      if (collectionLoadSequence.current === requestSequence) {
-        setLoading(false);
-      }
-    }
-  }, [displayCurrency, filters, page, sortBy, sortOrder, t, toast]);
+  useEffect(() => {
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    setLoading(true);
+    setLoadError('');
+    api.getCollection({
+      ...getActiveCollectionFilters(filters), page, limit, sortBy, sortOrder,
+      currency: displayCurrency, ...(loadedFacets.current ? { facets: 0 } : {}),
+    }, controller.signal).then(response => {
+      if (controller.signal.aborted) return;
+      if (response.filters) loadedFacets.current = true;
+      setPayload(current => ({ ...response, filters: response.filters ?? current.filters }));
+      setHasLoaded(true);
+    }).catch(error => {
+      if (!controller.signal.aborted) setLoadError(getErrorMessage(error, t('client.networkError')));
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [filters, page, limit, sortBy, sortOrder, displayCurrency, reloadKey]);
+
+  const navigate = useCallback((patch: Partial<BrowseState>) => {
+    const next = buildSearchParams({ ...browse, page: 1, ...patch });
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+  }, [browse, searchParams, setSearchParams]);
+
+  function changePage(page: number, limit: number) {
+    navigate({ page, limit });
+  }
 
   useEffect(() => {
     api.getPreference('collection_visible_columns').then(({ value }) => {
@@ -187,7 +198,7 @@ function Collection() {
         try {
           const parsed = JSON.parse(value);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            setVisibleColumns(parsed);
+            setVisibleColumns(COLUMNS.filter(column => parsed.includes(column.id)).map(column => column.id));
           }
         } catch {
           return;
@@ -206,10 +217,6 @@ function Collection() {
     }).catch(() => {});
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [page, sortBy, sortOrder, displayCurrency]);
-
   // Pagination controls sit below the results; bring the new page into view instead of leaving
   // the user at the bottom of it.
   useEffect(() => {
@@ -221,59 +228,15 @@ function Collection() {
     resultsRef.current?.scrollIntoView?.({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
   }, [page]);
 
-  // Keep the URL in sync so Back from a release detail returns to the same page, sort and filters.
-  // `replace` avoids one history entry per keystroke or click.
-  useEffect(() => {
-    const next = buildSearchParams(filters, sortBy, sortOrder, page);
-    if (next.toString() !== searchParams.toString()) {
-      setSearchParams(next, { replace: true });
-    }
-  }, [filters, page, sortBy, sortOrder]);
+  const activeFilterCount = Object.values(filters).filter(Boolean).length;
 
-  // External navigation (e.g. a dashboard chart link) changes the URL filters.
-  useEffect(() => {
-    const nextFilters = createCollectionFilters(searchParams);
-    const filtersChanged = COLLECTION_FILTER_KEYS.some((key) => filters[key] !== nextFilters[key]);
+  function handleFilterChange(key: FilterKey, value: string) {
+    navigate({ filters: { ...filters, [key]: value } });
+  }
 
-    if (!filtersChanged) {
-      return;
-    }
-
-    setFilters(nextFilters);
-    setSearchDraft(nextFilters.search);
-    setPage(1);
-    load(1, nextFilters, sortBy, sortOrder, displayCurrency);
-  }, [searchParams]);
-
-  const activeFilterCount = useMemo(() => Object.values(filters).filter(Boolean).length, [filters]);
-
-  const applyFilters = useCallback((next: CollectionFilters) => {
-    setFilters(next);
-    setPage(1);
-    load(1, next, sortBy, sortOrder, displayCurrency);
-  }, [displayCurrency, load, sortBy, sortOrder]);
-
-  const handleFilterChange = useCallback((key: FilterKey, value: string) => {
-    applyFilters({ ...filters, [key]: value });
-  }, [applyFilters, filters]);
-
-  // The debounced search runs later, so it reads the latest filters/handler through a ref instead of
-  // the ones captured when typing started (which would drop a filter picked in the meantime).
-  const latestSearchApply = useRef<(search: string) => void>(() => {});
-  latestSearchApply.current = (search: string) => {
-    if (search !== filters.search) {
-      applyFilters({ ...filters, search });
-    }
-  };
-
-  useEffect(() => {
-    if (searchDraft.trim() === filters.search) {
-      return undefined;
-    }
-
-    const timer = window.setTimeout(() => latestSearchApply.current(searchDraft.trim()), SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [searchDraft]);
+  function resetFilters() {
+    navigate({ filters: createCollectionFilters() });
+  }
 
   const handleCurrencyChange = useCallback(async (nextCurrency: Currency) => {
     setDisplayCurrency(nextCurrency);
@@ -281,52 +244,36 @@ function Collection() {
     try {
       await setCurrencyPreference(nextCurrency);
     } catch (error) {
+      setDisplayCurrency(currency);
       toast.error(t('collection.loadError', { error: getErrorMessage(error, t('client.networkError')) }));
     }
-  }, [setCurrencyPreference, t, toast]);
+  }, [currency, setCurrencyPreference, t, toast]);
 
   const handleSort = useCallback((column: TableSortColumn) => {
-    const nextOrder = sortBy === column && sortOrder === 'asc' ? 'desc' : 'asc';
-    setSortBy(column);
-    setSortOrder(nextOrder);
-    setPage(1);
-  }, [sortBy, sortOrder]);
-
-  const handleSortSelect = useCallback((column: TableSortColumn) => {
-    const option = SORT_OPTIONS.find((item) => item.value === column);
-    setSortBy(column);
-    setSortOrder(option?.defaultOrder ?? 'asc');
-    setPage(1);
-  }, []);
+    const nextOrder = column === sortBy
+      ? (sortOrder === 'asc' ? 'desc' : 'asc') : sortOption(column).defaultOrder;
+    navigate({ sortBy: column, sortOrder: nextOrder });
+  }, [navigate, sortBy, sortOrder]);
 
   const handleViewMode = useCallback((mode: ViewMode) => {
     setViewMode(mode);
     api.setPreference(VIEW_MODE_KEY, mode).catch(() => {});
   }, []);
 
-  const handleColumnToggle = useCallback((columnId: ColumnId) => {
-    setVisibleColumns((prev) => {
-      const next = prev.includes(columnId)
-        ? prev.filter((id) => id !== columnId)
-        : [...prev, columnId];
-      if (saveColumnsTimer.current) {
-        clearTimeout(saveColumnsTimer.current);
-      }
-      saveColumnsTimer.current = setTimeout(() => {
-        api.setPreference('collection_visible_columns', JSON.stringify(next)).catch(() => {});
-      }, 500);
+  function handleColumnToggle(columnId: ColumnId) {
+    const next = visibleColumns.includes(columnId)
+      ? visibleColumns.filter(id => id !== columnId) : [...visibleColumns, columnId];
+    setVisibleColumns(next);
+    if (saveColumnsTimer.current) clearTimeout(saveColumnsTimer.current);
+    saveColumnsTimer.current = setTimeout(() => {
+      api.setPreference('collection_visible_columns', JSON.stringify(next)).catch(() => {});
+    }, 500);
 
-      // If the currently sorted column is being hidden, reset sort to artist
-      const hiddenColumnDef = COLUMNS.find((c) => c.id === columnId);
-      if (hiddenColumnDef?.sortColumn === sortBy && !next.includes(columnId)) {
-        setSortBy('artist');
-        setSortOrder('asc');
-        toast.info(t('collection.sortReset'));
-      }
-
-      return next;
-    });
-  }, [sortBy, t, toast]);
+    if (COLUMNS.find(column => column.id === columnId)?.sortColumn === sortBy && !next.includes(columnId)) {
+      navigate({ sortBy: 'artist', sortOrder: 'asc' });
+      toast.info(t('collection.sortReset'));
+    }
+  }
 
   async function persistSavedViews(nextViews: CollectionSavedView[], successKey?: string) {
     const previousViews = savedViews;
@@ -368,7 +315,8 @@ function Collection() {
     }
 
     const nextViews = [nextView, ...savedViews].slice(0, MAX_COLLECTION_SAVED_VIEWS);
-    await persistSavedViews(nextViews, 'collection.savedViewSaved');
+    const persisted = await persistSavedViews(nextViews, 'collection.savedViewSaved');
+    if (!persisted.some(view => view.id === nextView.id)) return;
     setSelectedSavedViewId(nextView.id);
     setSavedViewName('');
   }
@@ -381,14 +329,9 @@ function Collection() {
 
     const nextVisibleColumns = view.visibleColumns.length ? view.visibleColumns : DEFAULT_VISIBLE;
     setSelectedSavedViewId(view.id);
-    setFilters(view.filters);
-    setSearchDraft(view.filters.search);
-    setPage(1);
-    setSortBy(view.sortBy as TableSortColumn);
-    setSortOrder(view.sortOrder as SortOrder);
-    setVisibleColumns(nextVisibleColumns as ColumnId[]);
-    load(1, view.filters, view.sortBy as TableSortColumn, view.sortOrder as SortOrder, displayCurrency);
-  }, [displayCurrency, load, savedViews]);
+    setVisibleColumns(COLUMNS.filter(column => nextVisibleColumns.includes(column.id)).map(column => column.id));
+    navigate({ filters: view.filters, sortBy: sortOption(view.sortBy).value, sortOrder: view.sortOrder });
+  }, [navigate, savedViews]);
 
   async function handleDeleteSavedView() {
     if (!selectedSavedViewId) {
@@ -401,28 +344,30 @@ function Collection() {
   }
 
   const handleUpdate = useCallback(async (release: CollectionRelease, patch: UpdateReleasePatch) => {
-    const { nextPatch, nextRelease } = applyOptimisticReleasePatch(release, patch);
-    const replaceRow = (replacement: CollectionRelease) => (current: CollectionPageResponse) => ({
-      ...current,
-      releases: current.releases.map((item) => (item.id === replacement.id ? replacement : item))
-    });
-
-    setPayload(replaceRow(nextRelease));
-
+    const previousRequest = activeRequest.current;
     try {
-      const updated = await api.updateRelease(release.id ?? '', nextPatch);
-      setPayload(replaceRow(updated));
+      const updated = await api.updateRelease(release.id ?? '', patch);
+      // A rating may change both membership and position. Refill that page
+      // from SQLite, including when a navigation crossed the write.
+      if (activeRequest.current !== previousRequest || loading ||
+          (patch.rating !== undefined && (filters.rating || sortBy === 'rating'))) {
+        setReloadKey(key => key + 1);
+        return;
+      }
+      setPayload(current => ({
+        ...current,
+        releases: current.releases.map(item => item.id !== release.id ? item : {
+          ...item,
+          ...(patch.rating !== undefined ? { rating: updated.rating } : {}),
+          ...(patch.notes !== undefined ? { notes: updated.notes, notes_text: updated.notes_text } : {}),
+        }),
+      }));
     } catch (error) {
-      // Only this row is restored, from the server when possible, so other edits made meanwhile survive.
-      setPayload(replaceRow(await api.getRelease(release.id ?? '').catch(() => release)));
+      // The control retains its last confirmed value. Never request remote
+      // detail or Marketplace prices to roll back a one-field edit.
       toast.error(t('collection.saveError', { error: getErrorMessage(error, t('client.networkError')) }));
     }
-  }, [t, toast]);
-
-  const resetFilters = useCallback(() => {
-    setSearchDraft('');
-    applyFilters(createCollectionFilters());
-  }, [applyFilters]);
+  }, [filters.rating, sortBy, loading, t, toast]);
 
   const folderNames = useMemo(
     () => new Map((payload.filters.folders || []).map((folder) => [String(folder.id), folder.name])),
@@ -434,7 +379,8 @@ function Collection() {
     .map((key) => {
       const value = filters[key];
       let label = value;
-      if (key === 'decade') label = `${value}s`;
+      if (key === 'decade') label = `${value.replace(/s$/i, '')}s`;
+      if (key === 'rating') label = value === '0' ? t('collection.unrated') : '★'.repeat(Number(value));
       if (key === 'folder') label = folderNames.get(value) || value;
       if (key === 'condition') label = value === UNGRADED_CONDITION ? t('condition.ungraded') : value;
       if (key === 'search') label = `“${value}”`;
@@ -446,8 +392,11 @@ function Collection() {
     () => buildCollectionTableVisibleColumns(visibleColumns),
     [visibleColumns]
   );
-  const currentPage = payload.pagination.page || 1;
-  const totalPages = payload.pagination.totalPages || 1;
+  const filterParams = new URLSearchParams(getActiveCollectionFilters(filters));
+  const printParams = new URLSearchParams(filterParams);
+  printParams.set('sortBy', sortBy);
+  printParams.set('sortOrder', sortOrder);
+  const resultCurrency = SUPPORTED_CURRENCIES.find(option => option === payload.displayCurrency) ?? displayCurrency;
 
   return (
     <div className="space-y-5">
@@ -455,8 +404,8 @@ function Collection() {
         <div>
           <p className="page-eyebrow">{t('collection.eyebrow')}</p>
           <h1 className="page-title">{t('collection.title')}</h1>
-          <p className="mt-1.5 text-sm text-slate-400">
-            {totalLabel} {activeFilterCount ? t('collection.activeFilters', { count: formatNumber(activeFilterCount) }) : t('collection.noFilters')}
+          <p className="mt-1.5 text-sm text-slate-400" role="status">
+            {loading ? t('collection.loadingResults') : loadError ? '' : totalLabel} {!loading && !loadError && activeFilterCount ? t('collection.activeFilters', { count: formatNumber(activeFilterCount) }) : null}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -484,8 +433,8 @@ function Collection() {
             <Icon name="share" size={16} className="rotate-180" />
             {t('collection.import')}
           </button>
-          <ExportButton filters={{ ...filters, currency: displayCurrency }} disabled={!discogsConfigured} />
-          <Link to={`/collection/print?${new URLSearchParams(getActiveCollectionFilters(filters)).toString()}`} className="secondary-button">
+          <ExportButton filters={{ ...filters, currency: displayCurrency, sortBy, sortOrder }} disabled={!discogsConfigured || loading || !payload.pagination.total || Boolean(loadError)} />
+          <Link to={`/collection/print?${printParams.toString()}`} className="secondary-button">
             <Icon name="printer" size={16} />
             {t('collection.printCatalog')}
           </Link>
@@ -494,7 +443,7 @@ function Collection() {
 
       {importOpen ? (
         <section className="glass-panel p-5">
-          <ImportButton disabled={!discogsConfigured} onApplied={() => load()} />
+          <ImportButton disabled={!discogsConfigured} onApplied={reload} />
         </section>
       ) : null}
 
@@ -510,8 +459,8 @@ function Collection() {
         </div>
       )}
 
-      <div className="glass-panel z-20 flex md:sticky md:top-[60px] lg:top-4 flex-col gap-2 p-2.5 md:flex-row md:items-center">
-        <SearchBar value={searchDraft} onChange={setSearchDraft} />
+      <div className="glass-panel z-20 flex flex-col gap-2 p-2.5 md:sticky md:top-[60px] lg:top-4 xl:flex-row xl:items-center">
+        <SearchBar value={filters.search} onChange={value => handleFilterChange('search', value)} />
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -522,38 +471,40 @@ function Collection() {
           >
             <Icon name="filter" size={16} />
             {t('collection.filtersTitle')}
-            {activeFilterCount ? <span className="rounded-full bg-brand-400 px-1.5 text-xs text-white">{activeFilterCount}</span> : null}
+            {activeFilterCount ? <span className="rounded-full bg-brand-400 px-1.5 text-xs font-medium text-slate-950">{activeFilterCount}</span> : null}
           </button>
           <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-sm">
             <span className="sr-only">{t('collection.sortBy')}</span>
             <select
               value={sortBy}
-              onChange={(event) => handleSortSelect(event.target.value as TableSortColumn)}
+              onChange={(event) => handleSort(event.target.value as TableSortColumn)}
               className="bg-transparent text-slate-100"
             >
               {SORT_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value} className="bg-slate-950">{t(option.labelKey)}</option>
               ))}
-              {!SORT_OPTIONS.some((option) => option.value === sortBy) ? <option value={sortBy} className="bg-slate-950">{t('collection.listingPrice')}</option> : null}
             </select>
           </label>
           <button
             type="button"
             className="icon-button"
-            onClick={() => { setSortOrder((order) => (order === 'asc' ? 'desc' : 'asc')); setPage(1); }}
+            onClick={() => handleSort(sortBy)}
             aria-label={sortOrder === 'asc' ? t('collection.sortAscending') : t('collection.sortDescending')}
             title={sortOrder === 'asc' ? t('collection.sortAscending') : t('collection.sortDescending')}
           >
             <span aria-hidden="true" className="text-base leading-none">{sortOrder === 'asc' ? '↑' : '↓'}</span>
           </button>
           <div className="segmented" role="group" aria-label={t('collection.viewMode')}>
-            <button type="button" aria-pressed={viewMode === 'grid'} onClick={() => handleViewMode('grid')} title={t('collection.viewGrid')}>
+            <button type="button" aria-pressed={viewMode === 'grid'} onClick={() => handleViewMode('grid')} aria-label={t('collection.viewGrid')} title={t('collection.viewGrid')}>
               <Icon name="grid" size={16} /><span className="hidden sm:inline">{t('collection.viewGrid')}</span>
             </button>
-            <button type="button" aria-pressed={viewMode === 'table'} onClick={() => handleViewMode('table')} title={t('collection.viewTable')}>
+            <button type="button" aria-pressed={viewMode === 'table'} onClick={() => handleViewMode('table')} aria-label={t('collection.viewTable')} title={t('collection.viewTable')}>
               <Icon name="list" size={16} /><span className="hidden sm:inline">{t('collection.viewTable')}</span>
             </button>
           </div>
+          <Link className="icon-button" to={`/wall?${filterParams}`} aria-label={t('dashboard.openWall')} title={t('dashboard.openWall')}>
+            <Icon name="wall" size={17} />
+          </Link>
           {viewMode === 'table' ? <ColumnToggle visibleColumns={visibleColumns} onToggle={handleColumnToggle} /> : null}
         </div>
       </div>
@@ -572,7 +523,7 @@ function Collection() {
               <p className="text-xs uppercase tracking-[0.14em] text-slate-400">{t('collection.savedViews')}</p>
               <p className="mt-1 text-sm text-slate-400">{t('collection.savedViewsHint')}</p>
             </div>
-            <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+            <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
               <select
                 value={selectedSavedViewId}
                 onChange={(event) => setSelectedSavedViewId(event.target.value)}
@@ -615,15 +566,12 @@ function Collection() {
       {activeChips.length ? (
         <div className="flex flex-wrap items-center gap-2">
           {activeChips.map((chip) => (
-            <span key={chip.key} className="filter-chip">
+            <span key={chip.key} className="filter-chip max-w-full">
               <span className="text-brand-200/70">{t(`collection.${chip.key === 'search' ? 'searchLabel' : chip.key}`)}:</span>
-              {chip.label}
+              <span className="truncate">{chip.label}</span>
               <button
                 type="button"
-                onClick={() => {
-                  if (chip.key === 'search') setSearchDraft('');
-                  handleFilterChange(chip.key, '');
-                }}
+                onClick={() => handleFilterChange(chip.key, '')}
                 aria-label={t('collection.removeFilter', { filter: chip.label })}
               >
                 <Icon name="x" size={14} />
@@ -639,13 +587,16 @@ function Collection() {
       <div
         ref={resultsRef}
         aria-busy={loading}
-        className={`scroll-mt-6 transition-opacity ${loading && hasLoaded ? 'opacity-60' : ''}`}
+        className={`scroll-mt-20 space-y-3 transition-opacity md:scroll-mt-48 lg:scroll-mt-36 xl:scroll-mt-24 ${loading && hasLoaded ? 'opacity-60' : ''}`}
       >
+      {hasLoaded && !loadError && (
+        <Pagination compact pagination={payload.pagination} busy={loading} onChange={changePage} />
+      )}
       {/* The skeleton is for the first load only; later loads keep the current results visible. */}
       {loading && !hasLoaded ? (
         <CollectionSkeleton />
       ) : loadError && !loading ? (
-        <LoadErrorPanel message={loadError} onRetry={() => { void load(); }} />
+        <LoadErrorPanel message={t('collection.loadError', { error: loadError })} onRetry={reload} />
       ) : !payload.releases.length ? (
         <div className="glass-panel flex flex-col items-center gap-3 p-12 text-center">
           <Icon name="disc" size={40} className="text-slate-600" />
@@ -654,37 +605,13 @@ function Collection() {
           {activeFilterCount ? <button type="button" className="secondary-button" onClick={resetFilters}>{t('collection.clearFilters')}</button> : null}
         </div>
       ) : viewMode === 'grid' ? (
-        <ReleaseGrid releases={payload.releases} currency={displayCurrency} />
+        <ReleaseGrid releases={payload.releases} currency={resultCurrency} onUpdate={handleUpdate} />
       ) : (
-        <CollectionTable releases={payload.releases} sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} onUpdate={handleUpdate} visibleColumns={tableVisibleColumns} currency={displayCurrency} />
+        <CollectionTable releases={payload.releases} sortBy={sortBy} sortOrder={sortOrder} onSort={handleSort} onUpdate={handleUpdate} visibleColumns={tableVisibleColumns} currency={resultCurrency} />
       )}
       </div>
 
-      <nav className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between" aria-label={t('collection.pagination')}>
-        <p className="text-sm text-slate-400">
-          {t('collection.page', { page: currentPage, total: totalPages })}
-        </p>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
-            disabled={currentPage <= 1}
-            className="secondary-button disabled:opacity-50"
-          >
-            <Icon name="chevronLeft" size={16} />
-            {t('collection.previous')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setPage((current) => Math.min(totalPages || current, current + 1))}
-            disabled={currentPage >= totalPages}
-            className="primary-button disabled:opacity-50"
-          >
-            {t('collection.next')}
-            <Icon name="chevronRight" size={16} />
-          </button>
-        </div>
-      </nav>
+      {hasLoaded && !loadError && <Pagination pagination={payload.pagination} busy={loading} onChange={changePage} />}
     </div>
   );
 }

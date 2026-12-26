@@ -331,7 +331,7 @@ export function updateRadarLocalDecision(
   const result = db.prepare(`
     UPDATE ${RADAR_TABLE}
     SET local_priority = @priority,
-        local_target_price_eur = @targetPriceEur,
+        local_target_price_eur = CASE WHEN @keepTarget THEN local_target_price_eur ELSE @targetPriceEur END,
         local_minimum_condition = @minimumCondition,
         local_note = @note,
         local_hidden = @hidden,
@@ -342,6 +342,7 @@ export function updateRadarLocalDecision(
     userId,
     radarId,
     priority: normalizedPriority,
+    keepTarget: targetPriceEur === undefined ? 1 : 0,
     targetPriceEur: normalizedTargetPriceEur,
     minimumCondition: normalizedMinimumCondition,
     note: normalizedNote,

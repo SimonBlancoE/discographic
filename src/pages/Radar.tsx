@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
+import CoverImage from '../components/CoverImage';
+import Icon from '../components/Icon';
+import Pagination, { readPaging } from '../components/Pagination';
+import SearchBar from '../components/SearchBar';
+import { COLLECTION_PAGE_LIMIT } from '../lib/collectionTableState';
 import {
   RADAR_PRIORITY,
   RADAR_SOURCE_STATUS,
@@ -23,46 +28,17 @@ import {
 } from '../lib/radarPresentation';
 import type { Translate } from '../lib/types';
 
-const UPDATE_STATUS_CARDS = [
-  { labelKey: 'radar.updateCurrent', valueKey: 'current' },
-  { labelKey: 'radar.updateTotal', valueKey: 'total' },
-] as const;
-
 const RADAR_WANTLIST_IMPORT_SECTION_ID = 'radar-wantlist-fallback';
-
-type RadarFilterId =
-  | 'all'
-  | 'active'
-  | 'high_priority'
-  | 'in_collection'
-  | 'hidden'
-  | 'resolved'
-  | 'missing_from_source';
-
-type RadarPrimaryMetricId = Extract<
-  RadarFilterId,
-  'all' | 'high_priority' | 'in_collection' | 'hidden' | 'missing_from_source'
->;
-
-type RadarStatusFilterId = Exclude<RadarFilterId, RadarPrimaryMetricId>;
-
-const RADAR_PRIMARY_METRICS = [
+const RADAR_FILTERS = [
   { id: 'all', labelKey: 'radar.summary.active' },
   { id: 'high_priority', labelKey: 'radar.filter.highPriority' },
   { id: 'in_collection', labelKey: 'radar.filter.inCollection' },
   { id: 'hidden', labelKey: 'radar.summary.hidden' },
-  { id: 'missing_from_source', labelKey: 'radar.summary.missingFromSource' },
-] as const satisfies readonly {
-  id: RadarPrimaryMetricId;
-  labelKey: string;
-}[];
-
-const RADAR_STATUS_FILTERS = [
   { id: 'resolved', labelKey: 'radar.summary.resolved' },
-] as const satisfies readonly {
-  id: RadarStatusFilterId;
-  labelKey: string;
-}[];
+  { id: 'missing_from_source', labelKey: 'radar.summary.missingFromSource' },
+] as const;
+type RadarFilterId = typeof RADAR_FILTERS[number]['id'];
+const RADAR_SORTS = ['priority', 'added', 'artist', 'title', 'year', 'target'];
 
 const RADAR_RELEASE_FIELD_LABEL_CLASS = 'text-[11px] uppercase tracking-[0.14em] text-slate-500';
 const RADAR_RELEASE_FIELD_STRONG_VALUE_CLASS = 'mt-1 font-semibold text-white';
@@ -154,8 +130,6 @@ function matchesRadarFilter(item: RadarRelease, filterId: RadarFilterId): boolea
   switch (filterId) {
     case 'all':
       return isActiveRadarItem(item);
-    case 'active':
-      return isActiveRadarItem(item);
     case 'high_priority':
       return isActiveRadarItem(item) && item.local.priority === RADAR_PRIORITY.HIGH;
     case 'in_collection':
@@ -169,103 +143,45 @@ function matchesRadarFilter(item: RadarRelease, filterId: RadarFilterId): boolea
   }
 }
 
-function getFilteredRadarItems(items: RadarRelease[], filterId: RadarFilterId): RadarRelease[] {
-  return items.filter((item) => matchesRadarFilter(item, filterId));
-}
-
-function getRadarFilterCount(items: RadarRelease[], filterId: RadarFilterId): number {
-  return items.reduce((count, item) => count + (matchesRadarFilter(item, filterId) ? 1 : 0), 0);
-}
-
-function getRadarPrimaryMetricCounts(items: RadarRelease[]): Record<RadarPrimaryMetricId, number> {
-  const counts: Record<RadarPrimaryMetricId, number> = {
-    all: 0,
-    high_priority: 0,
-    in_collection: 0,
-    hidden: 0,
-    missing_from_source: 0,
-  };
-
-  for (const item of items) {
-    for (const { id } of RADAR_PRIMARY_METRICS) {
-      if (matchesRadarFilter(item, id)) {
-        counts[id] += 1;
-      }
-    }
-  }
-
-  return counts;
-}
-
-type RadarFilterPanelProps = {
-  items: RadarRelease[];
+function RadarFilterPanel({ radar, selectedFilter, t, onFilterChange }: {
+  radar: RadarResponse;
   selectedFilter: RadarFilterId;
   t: Translate;
   onFilterChange: (filterId: RadarFilterId) => void;
-};
-
-function RadarFilterPanel({
-  items,
-  selectedFilter,
-  t,
-  onFilterChange,
-}: RadarFilterPanelProps) {
-  const metricCounts = getRadarPrimaryMetricCounts(items);
+}) {
+  const { pagination, summary, items } = radar;
+  const counts = pagination && {
+    all: summary.active,
+    high_priority: pagination.highPriority,
+    in_collection: pagination.inCollection,
+    hidden: summary.hidden,
+    resolved: summary.resolved,
+    missing_from_source: summary.missingFromSource,
+  };
+  const count = (id: RadarFilterId) => counts ? counts[id] : items.filter(item => matchesRadarFilter(item, id)).length;
 
   return (
-    <div data-radar-filter-panel="true" className="rounded-3xl border border-white/10 bg-slate-950/35 p-6">
-      <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+    <div data-radar-filter-panel="true">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-xs uppercase tracking-[0.14em] text-slate-400">{t('radar.filtersTitle')}</p>
-        <p className="text-sm text-slate-400">
+        <p className="text-sm text-slate-400" role="status">
           {t('radar.filterCount', {
-            count: getRadarFilterCount(items, selectedFilter),
-            total: items.length,
+            count: pagination?.total ?? count(selectedFilter),
+            total: pagination ? summary.total : items.length,
           })}
         </p>
       </div>
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-        {RADAR_PRIMARY_METRICS.map(({ id, labelKey }) => {
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        {RADAR_FILTERS.map(({ id, labelKey }) => {
           const selected = id === selectedFilter;
-          const buttonClassName = selected
-            ? 'border-brand-100 bg-brand-400/15 shadow-[0_0_0_1px_rgba(255,255,255,0.06)]'
-            : 'border-white/10 bg-slate-950/50 hover:border-white/25 hover:bg-slate-900/70';
-
           return (
-            <button
-              key={id}
-              type="button"
-              data-radar-filter={id}
-              data-radar-metric={id}
-              aria-pressed={selected}
-              onClick={() => onFilterChange(id)}
-              className={`min-h-0 rounded-3xl border p-3 text-left transition sm:min-h-28 sm:p-4 ${buttonClassName}`}
-            >
-              <p className="text-xs uppercase leading-5 tracking-[0.14em] text-slate-400">{t(labelKey)}</p>
-              <p className="mt-4 font-display text-3xl text-white sm:text-4xl">{metricCounts[id]}</p>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="mt-4 flex flex-wrap gap-2 border-t border-white/10 pt-4">
-        {RADAR_STATUS_FILTERS.map(({ id, labelKey }) => {
-          const selected = id === selectedFilter;
-          const buttonClassName = selected
-            ? 'border-brand-100 bg-brand-400/15 text-white'
-            : 'border-white/10 bg-slate-950/40 text-slate-300 hover:border-white/25 hover:text-white';
-
-          return (
-            <button
-              key={id}
-              type="button"
-              data-radar-filter={id}
-              aria-pressed={selected}
-              onClick={() => onFilterChange(id)}
-              className={`inline-flex min-w-0 items-center gap-2 rounded-full border px-3 py-2 text-sm transition ${buttonClassName}`}
-            >
-              <span>{t(labelKey)}</span>
-              <span className="font-semibold text-white">{getRadarFilterCount(items, id)}</span>
+            <button key={id} type="button" data-radar-filter={id} data-radar-metric={id}
+              aria-pressed={selected} onClick={() => onFilterChange(id)}
+              className={`flex min-w-0 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition xl:flex-col-reverse xl:items-start xl:gap-1 xl:py-3 ${selected
+                ? 'border-brand-300/70 bg-brand-400/15 text-brand-100'
+                : 'border-white/10 bg-white/3 text-slate-300 hover:bg-white/5'}`}>
+              <span className="text-xs leading-tight sm:text-sm">{t(labelKey)}</span>
+              <span className="font-display text-lg font-semibold tabular-nums xl:text-2xl">{count(id)}</span>
             </button>
           );
         })}
@@ -329,100 +245,45 @@ function RadarReleaseRow({
   const detailPath = `/radar/${releaseKey}`;
   const stateLabelKeys = getRadarStateLabelKeys(item);
   const collectionMatch = item.opportunity.collection_match;
-  const hasLabels = stateLabelKeys.length > 0;
   const releaseFields = getRadarReleaseFields(item, t);
+  const location = useLocation();
 
   return (
-    <li className="px-4 py-4 sm:px-5">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0 flex-1 space-y-3">
-          <Link
-            to={detailPath}
-            data-radar-detail={String(releaseKey)}
-            aria-label={`${t('radar.openDetail')}: ${item.artist} - ${item.title}`}
-            className="group -m-3 flex w-full min-w-0 gap-4 rounded-2xl border border-transparent p-3 text-inherit no-underline transition hover:border-brand-200/30 hover:bg-white/5 focus-visible:border-brand-100 focus-visible:bg-white/5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-100/40"
-          >
-            {item.cover_url ? (
-              <img
-                src={item.cover_url}
-                alt={`${item.artist} - ${item.title}`}
-                // The Wantlist is unpaginated and these are full-size Discogs images shown at 80px.
-                loading="lazy"
-                decoding="async"
-                width={80}
-                height={80}
-                data-radar-cover={String(releaseKey)}
-                className="h-20 w-20 flex-none rounded-2xl border border-white/10 object-cover shadow-[0_12px_30px_rgba(15,23,42,0.35)] transition group-hover:border-brand-100/40"
-              />
-            ) : (
-              <div
-                data-radar-cover={String(releaseKey)}
-                className="flex h-20 w-20 flex-none items-end rounded-2xl border border-dashed border-white/10 bg-slate-900/80 p-3 text-[11px] uppercase tracking-[0.14em] text-slate-500 transition group-hover:border-brand-100/40"
-              >
-                #{item.release_id}
-              </div>
-            )}
-
-            <div className="min-w-0 flex-1 space-y-3">
-              <div className="space-y-1">
-                <p className="text-xs uppercase tracking-[0.14em] text-slate-500">#{item.release_id}</p>
-                <p className="truncate text-sm text-slate-300">{item.artist}</p>
-                <p className="font-display text-xl leading-tight text-white transition group-hover:text-brand-100">
-                  {item.title}
-                </p>
-                {item.year ? <p className="text-sm text-slate-500">{item.year}</p> : null}
-              </div>
-
-              <dl className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-5">
-                {releaseFields.map(({ labelKey, value, valueClassName }) => (
-                  <div key={labelKey}>
-                    <dt className={RADAR_RELEASE_FIELD_LABEL_CLASS}>{t(labelKey)}</dt>
-                    <dd className={valueClassName}>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-
-              {hasLabels ? (
-                <div className="flex flex-wrap gap-2">
-                  {stateLabelKeys.map((labelKey) => (
-                    <span
-                      key={labelKey}
-                      className="inline-flex items-center rounded-full border border-amber-300/25 bg-amber-950/35 px-3 py-1 text-xs uppercase tracking-[0.18em] text-amber-100"
-                    >
-                      {t(labelKey)}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
+    <li className="p-3 sm:p-4">
+      <Link to={detailPath} state={{ search: location.search }} data-radar-detail={String(releaseKey)}
+        aria-label={`${t('radar.openDetail')} · ${item.artist} - ${item.title}`}
+        className="group grid min-w-0 grid-cols-[64px_1fr] gap-x-3 gap-y-3 rounded-xl text-inherit no-underline sm:grid-cols-[80px_1fr] xl:grid-cols-[80px_1.2fr_2fr] xl:items-center">
+        <CoverImage src={item.cover_url} alt={`${item.artist} - ${item.title}`} loading="lazy"
+          decoding="async" width={80} height={80} data-radar-cover={String(releaseKey)}
+          className="size-16 rounded-xl border border-white/10 object-cover group-hover:border-brand-100/40 sm:size-20" />
+        <div className="min-w-0 space-y-0.5">
+          <p className="text-xs text-slate-400">#{item.release_id}{item.year ? ` · ${item.year}` : ''}</p>
+          <p className="wrap-anywhere font-display text-lg font-semibold leading-tight text-white group-hover:text-brand-200">{item.title}</p>
+          <p className="truncate text-sm text-slate-300" title={item.artist}>{item.artist}</p>
+        </div>
+        <dl className="col-span-2 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4 xl:col-span-1">
+          {releaseFields.map(({ labelKey, value, valueClassName }) => (
+            <div key={labelKey}>
+              <dt className={RADAR_RELEASE_FIELD_LABEL_CLASS}>{t(labelKey)}</dt>
+              <dd className={labelKey === 'radar.priority' && item.local.priority === 'high' ? 'mt-1 font-semibold text-brand-200' : valueClassName}>{value}</dd>
             </div>
+          ))}
+        </dl>
+      </Link>
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 sm:pl-[92px]">
+        {stateLabelKeys.map(key => <span key={key} className="rounded-full bg-brand-400/10 px-2.5 py-1 text-xs text-brand-200">{t(key)}</span>)}
+        {collectionMatch?.primary_release_id != null && (
+          <Link to={`/release/${collectionMatch.primary_release_id}`} data-radar-collection={String(releaseKey)}
+            className="inline-flex items-center gap-1.5 text-sm text-brand-200 hover:text-brand-100">
+            <Icon name="collection" size={14} />
+            {t(getRadarCollectionMatchLabelKey(collectionMatch.copy_count), { count: collectionMatch.copy_count })}
           </Link>
-
-          {collectionMatch?.primary_release_id != null ? (
-            <div className="pt-1 sm:pl-24">
-              <Link
-                to={`/release/${collectionMatch.primary_release_id}`}
-                data-radar-collection={String(releaseKey)}
-                className="inline-flex items-center text-sm text-brand-200 no-underline transition hover:text-brand-100"
-              >
-                {t(getRadarCollectionMatchLabelKey(collectionMatch.copy_count), {
-                  count: collectionMatch.copy_count,
-                })}
-              </Link>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-2 self-start">
-          <a
-            href={`https://www.discogs.com/release/${item.release_id}`}
-            target="_blank"
-            rel="noreferrer"
-            data-radar-discogs={String(releaseKey)}
-            className="inline-flex items-center justify-center rounded-full border border-brand-200/40 px-4 py-2 text-sm text-brand-100 no-underline transition hover:border-brand-100 hover:text-white"
-          >
-            {t('radar.openDiscogs')}
-          </a>
-        </div>
+        )}
+        {item.local.note && <span className="min-w-0 max-w-xs truncate text-sm italic text-slate-400" title={item.local.note}>{item.local.note}</span>}
+        <a href={`https://www.discogs.com/release/${item.release_id}`} target="_blank" rel="noreferrer"
+          data-radar-discogs={String(releaseKey)} className="ml-auto inline-flex items-center gap-1.5 py-1 text-xs text-slate-400 hover:text-white">
+          {t('radar.openDiscogs')}<Icon name="external" size={13} />
+        </a>
       </div>
     </li>
   );
@@ -454,7 +315,7 @@ function renderRadarContent({
   onRetry,
   t,
 }: RadarContentProps) {
-  if (loading) {
+  if (loading && !items.length) {
     return (
       <div className="rounded-3xl border border-white/10 bg-slate-950/30 p-8 text-center text-slate-300">
         {t('radar.loading')}
@@ -481,7 +342,7 @@ function renderRadarContent({
   }
 
   return (
-    <ul className="overflow-hidden rounded-3xl border border-white/10 bg-slate-950/30 divide-y divide-white/10">
+    <ul className="glass-panel divide-y divide-white/10 overflow-hidden">
       {items.map((item) => (
         <RadarReleaseRow key={item.id ?? item.release_id} item={item} t={t} />
       ))}
@@ -503,71 +364,101 @@ function Radar() {
   const [updateStatusError, setUpdateStatusError] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [updateError, setUpdateError] = useState('');
-  const [selectedFilter, setSelectedFilter] = useState<RadarFilterId>('all');
-  const filteredItems = getFilteredRadarItems(radar.items, selectedFilter);
+  const [params, setParams] = useSearchParams();
+  const { page, limit } = readPaging(params);
+  const search = params.get('search')?.trim() || '';
+  const sort = RADAR_SORTS.find(key => key === params.get('sort')) ?? 'priority';
+  const selectedFilter = RADAR_FILTERS.find(row => row.id === params.get('filter'))?.id ?? 'all';
+  const filteredItems = radar.pagination ? radar.items : radar.items.filter(item => matchesRadarFilter(item, selectedFilter));
   const hasWantlistSyncResult = updateRun.wantlist.totalFetched > 0;
-  const showGettingStarted = !loading && !loadFailed && radar.items.length === 0;
+  const hasItems = radar.pagination ? radar.summary.total > 0 : radar.items.length > 0;
+  const showGettingStarted = !loading && !loadFailed && !hasItems;
   const updateActionDisabled = loading || actionBusy || updateRun.isRunning;
+  const available = !accountUnavailable && capabilities.canUseRadar;
+  const localSnapshot = useRef(false);
+  const listRef = useRef<HTMLDivElement>(null);
 
-  function applyRadarUpdateResult(nextStatus: RadarUpdateRunStatus, nextRadar: RadarResponse) {
-    if (nextStatus.wantlist.totalFetched > 0) {
-      setSelectedFilter('all');
-    }
+  function changeQuery(patch: { page?: number; limit?: number; search?: string; filter?: RadarFilterId; sort?: string }) {
+    const next = { search, sort, filter: selectedFilter, page: 1, limit, ...patch };
+    const url = new URLSearchParams();
+    if (next.search) url.set('search', next.search);
+    if (next.sort !== 'priority') url.set('sort', next.sort);
+    if (next.filter !== 'all') url.set('filter', next.filter);
+    if (next.page > 1) url.set('page', String(next.page));
+    if (next.limit !== COLLECTION_PAGE_LIMIT) url.set('limit', String(next.limit));
+    setParams(url, { replace: true });
+  }
 
+  function changePage(page: number, limit: number) {
+    changeQuery({ page, limit });
+    listRef.current?.scrollIntoView?.({ block: 'start' });
+  }
+
+  function reload() {
+    localSnapshot.current = false;
+    setReloadKey(key => key + 1);
+  }
+
+  const resetAfterUpdate = useRef(false);
+  resetAfterUpdate.current = selectedFilter !== 'all' || !!search || page !== 1 || limit !== COLLECTION_PAGE_LIMIT || sort !== 'priority';
+
+  function applyRadarUpdateResult(nextStatus: RadarUpdateRunStatus) {
     setUpdateRun(nextStatus);
-    setRadar(nextRadar);
+    if (nextStatus.wantlist.totalFetched > 0 && resetAfterUpdate.current) {
+      // Navigation itself loads the first page. A second reload would race
+      // the old filtered request against the newly synchronized Wantlist.
+      localSnapshot.current = false;
+      setParams({}, { replace: true });
+    } else {
+      reload();
+    }
   }
 
   useEffect(() => {
-    if (accountUnavailable || !capabilities.canUseRadar) {
+    if (!available) {
+      localSnapshot.current = false;
       setRadar(createEmptyRadarResponse());
-      setUpdateRun(createEmptyRadarUpdateRunStatus());
       setLoading(false);
-      setLoadFailed(false);
+      return;
+    }
+    // Previous installations can still return the complete unpaged snapshot.
+    if (localSnapshot.current) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadFailed(false);
+    api.getRadar({ page, limit, search, sort, filter: selectedFilter }, controller.signal)
+      .then(result => {
+        if (controller.signal.aborted) return;
+        localSnapshot.current = !result.pagination;
+        setRadar(result);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadFailed(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [available, page, limit, search, sort, selectedFilter, reloadKey]);
+
+  useEffect(() => {
+    if (!available) {
+      setUpdateRun(createEmptyRadarUpdateRunStatus());
       setUpdateStatusError('');
       setUpdateError('');
       return;
     }
-
     let cancelled = false;
-
-    setLoading(true);
-    setLoadFailed(false);
-    setUpdateStatusError('');
-
-    Promise.allSettled([api.getRadar(), api.getRadarStatus()])
-      .then(([radarResult, statusResult]) => {
-        if (cancelled) {
-          return;
-        }
-
-        if (radarResult.status === 'fulfilled') {
-          setRadar(radarResult.value);
-        } else {
-          setLoadFailed(true);
-          setRadar(createEmptyRadarResponse());
-        }
-
-        if (statusResult.status === 'fulfilled') {
-          setUpdateRun(statusResult.value);
-        } else {
-          setUpdateRun(createEmptyRadarUpdateRunStatus());
-          setUpdateStatusError(t('radar.updateStatusError'));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [accountUnavailable, capabilities.canUseRadar, reloadKey]);
+    api.getRadarStatus().then(result => {
+      if (!cancelled) setUpdateRun(result);
+    }).catch(() => {
+      if (!cancelled) setUpdateStatusError(t('radar.updateStatusError'));
+    });
+    return () => { cancelled = true; };
+  }, [available]);
 
   useEffect(() => {
-    if (accountUnavailable || !capabilities.canUseRadar || !updateRun.isRunning) {
+    if (accountUnavailable || !capabilities.canUseRadar || !updateRun.isRunning || actionBusy) {
       return;
     }
 
@@ -599,16 +490,7 @@ function Radar() {
         return;
       }
 
-      try {
-        const nextRadar = await api.getRadar();
-        if (!cancelled) {
-          applyRadarUpdateResult(nextStatus, nextRadar);
-        }
-      } catch {
-        if (!cancelled) {
-          setUpdateStatusError(t('radar.updateStatusError'));
-        }
-      }
+      applyRadarUpdateResult(nextStatus);
     }
 
     timer = window.setTimeout(pollStatus, UPDATE_POLL_MS);
@@ -619,7 +501,7 @@ function Radar() {
         window.clearTimeout(timer);
       }
     };
-  }, [accountUnavailable, capabilities.canUseRadar, updateRun.isRunning, t]);
+  }, [accountUnavailable, capabilities.canUseRadar, updateRun.isRunning, actionBusy]);
 
   async function handleStartUpdate() {
     setActionBusy(true);
@@ -629,7 +511,7 @@ function Radar() {
       const nextStatus = await api.startRadarUpdateRun();
       setUpdateStatusError('');
       if (!nextStatus.isRunning) {
-        applyRadarUpdateResult(nextStatus, await api.getRadar());
+        applyRadarUpdateResult(nextStatus);
       } else {
         setUpdateRun(nextStatus);
       }
@@ -644,13 +526,9 @@ function Radar() {
     setActionBusy(true);
 
     try {
-      const [nextStatus, nextRadar] = await Promise.all([
-        api.stopRadarUpdateRun(),
-        api.getRadar(),
-      ]);
-
+      const nextStatus = await api.stopRadarUpdateRun();
       setUpdateStatusError('');
-      applyRadarUpdateResult(nextStatus, nextRadar);
+      applyRadarUpdateResult(nextStatus);
     } catch {
       setUpdateStatusError(t('radar.updateStatusError'));
     } finally {
@@ -695,9 +573,12 @@ function Radar() {
   }
 
   return (
-    <section className="glass-panel mx-auto max-w-5xl space-y-6 p-8">
+    <section className="space-y-4">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <h1 className="text-sm uppercase tracking-[0.14em] text-brand-200">{t('radar.eyebrow')}</h1>
+        <div>
+          <p className="page-eyebrow">Discogs</p>
+          <h1 className="page-title">{t('radar.eyebrow')}</h1>
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
@@ -736,80 +617,53 @@ function Radar() {
         })
         : null}
 
-      <RadarFilterPanel
-        items={radar.items}
-        selectedFilter={selectedFilter}
-        t={t}
-        onFilterChange={setSelectedFilter}
-      />
-
-      <div className="rounded-3xl border border-white/10 bg-slate-950/30 p-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-          <div className="space-y-3">
-            <div>
-              <p className="text-xs uppercase tracking-[0.14em] text-slate-400">{t('radar.updateTitle')}</p>
-              <h2 className="mt-2 font-display text-3xl text-white">{t(`radar.updatePhase.${updateRun.phase}`)}</h2>
-            </div>
-            <p className="max-w-2xl text-sm text-slate-300">{t('radar.updateBody')}</p>
-            <p className="text-sm text-slate-300">{updateRun.message}</p>
+      <details className="glass-panel px-4 py-3 text-sm text-slate-300"
+        open={updateRun.isRunning || Boolean(updateStatusError) || updateRun.phase === 'failed'}>
+        <summary className="cursor-pointer text-slate-400">{t('radar.updateTitle')} · <span className="text-brand-200">{t(`radar.updatePhase.${updateRun.phase}`)}</span></summary>
+        <p className="mt-2">{t('radar.updateBody')}</p>
+        {updateRun.message && <p className="mt-2" role="status">{updateRun.message}</p>}
+        {updateRun.isRunning && (
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <progress className="min-w-0 flex-1 accent-brand-400" value={updateRun.progressPercent} max={100} />
+            <span>{updateRun.current} / {updateRun.total}</span>
+            {updateRun.canStop && <button type="button" onClick={handleStopUpdate} disabled={actionBusy}
+              className="secondary-button disabled:opacity-50">{t('radar.updateStop')}</button>}
           </div>
+        )}
+        {updateStatusError && <p role="alert" className="mt-3 text-rose-100">{updateStatusError}</p>}
+      </details>
 
-          <div className="flex items-center gap-3">
-            {updateRun.canStop ? (
-              <button
-                type="button"
-                onClick={handleStopUpdate}
-                disabled={actionBusy}
-                className="secondary-button text-sm disabled:opacity-50"
-              >
-                {t('radar.updateStop')}
-              </button>
-            ) : null}
-          </div>
+      <RadarFilterPanel radar={radar} selectedFilter={selectedFilter} t={t} onFilterChange={filter => changeQuery({ filter })} />
+
+      {radar.pagination && (
+        <div className="glass-panel flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center">
+          <SearchBar value={search} onChange={value => changeQuery({ search: value })} placeholder={t('radar.searchPlaceholder')} />
+          <label className="flex items-center justify-between gap-3 px-2 text-sm text-slate-400">
+            {t('collection.sortBy')}
+            <select className="min-w-0 rounded-lg bg-slate-900 p-2 text-slate-100" value={sort} onChange={event => changeQuery({ sort: event.target.value })}>
+              {RADAR_SORTS.map(key => <option key={key} value={key}>{t(`radar.sort.${key}`)}</option>)}
+            </select>
+          </label>
+          {(selectedFilter !== 'all' || search) && <button type="button" className="px-2 py-2 text-sm text-brand-200"
+            onClick={() => changeQuery({ filter: 'all', search: '' })}>{t('collection.clearFilters')}</button>}
         </div>
+      )}
 
-        <div className="mt-5 h-2 overflow-hidden rounded-full bg-slate-900/80">
-          <div
-            className="h-full rounded-full bg-brand-400 transition-all duration-500"
-            style={{ width: `${updateRun.progressPercent}%` }}
-          />
-        </div>
-
-        <div className="mt-5 grid gap-3 md:grid-cols-4">
-          <article className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-            <p className="text-xs uppercase tracking-[0.14em] text-slate-400">{t('radar.updateStatus')}</p>
-            <p className="mt-3 font-display text-2xl text-white">{t(`radar.updatePhase.${updateRun.phase}`)}</p>
-          </article>
-          {UPDATE_STATUS_CARDS.map(({ labelKey, valueKey }) => (
-            <article key={labelKey} className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-              <p className="text-xs uppercase tracking-[0.14em] text-slate-400">{t(labelKey)}</p>
-              <p className="mt-3 font-display text-2xl text-white">{updateRun[valueKey]}</p>
-            </article>
-          ))}
-        </div>
-
-        {updateStatusError ? (
-          <div className="mt-4 rounded-2xl border border-rose-300/20 bg-rose-950/20 px-4 py-3 text-sm text-rose-100">
-            {updateStatusError}
-          </div>
-        ) : null}
+      <div ref={listRef} aria-busy={loading} className={`scroll-mt-20 space-y-3 lg:scroll-mt-4 ${loading ? 'opacity-65' : ''}`}>
+        {radar.pagination && !loadFailed && <Pagination compact pagination={radar.pagination} busy={loading} onChange={changePage} />}
+        {renderRadarContent({
+          items: filteredItems, hasAnyRadarItems: hasItems, loading, loadFailed, onRetry: reload, t,
+        })}
+        {radar.pagination && !loadFailed && <Pagination pagination={radar.pagination} busy={loading} onChange={changePage} />}
       </div>
-
-      {renderRadarContent({
-        items: filteredItems,
-        hasAnyRadarItems: radar.items.length > 0,
-        loading,
-        loadFailed,
-        onRetry: () => setReloadKey((key) => key + 1),
-        t,
-      })}
 
       <RadarWantlistImportPanel
         sectionId={RADAR_WANTLIST_IMPORT_SECTION_ID}
         sectionRef={importSectionRef}
         headingRef={importHeadingRef}
         onApplied={(nextRadar) => {
-          setSelectedFilter('all');
+          localSnapshot.current = !nextRadar.pagination;
+          setParams({}, { replace: true });
           setRadar(nextRadar);
           setLoadFailed(false);
         }}
