@@ -149,6 +149,7 @@ describe('Dashboard page', () => {
         value_failed_records: 0,
         value_unavailable_records: 2,
       },
+      recentCoverIds: [],
       ratings: [16, 0, 0, 0, 1, 3],
       genres: [{ name: 'Techno', count: 8 }],
       decades: [{ name: '1990s', count: 7 }],
@@ -218,6 +219,26 @@ describe('Dashboard page', () => {
     expect(rendered.textContent).toContain('Growth chart');
   });
 
+  it('links each personal rating to its copies, excluding unrated records from the average', async () => {
+    dashboardStatsState.stats!.recentCoverIds = [14, 33, 6];
+    const rendered = await renderDashboard();
+    const group = requireElement(rendered.querySelector('a[href="/collection?rating=5"]'), 'Five stars');
+    expect(group.textContent).toContain('3');
+    expect(group.closest('section')?.textContent).toContain('4.75');
+    expect(rendered.querySelector('a[href="/collection?rating=0"]')?.textContent).toContain('16');
+    expect(rendered.querySelector('a[href="/collection?artist=Basic+Channel"]')).not.toBeNull();
+    expect(rendered.querySelector('img[src="/api/media/cover/14?variant=wall"]')).not.toBeNull();
+  });
+
+  it('distinguishes a missing or incomplete sync from a successful refresh', async () => {
+    dashboardStatsState.stats!.lastSync!.status = 'failed';
+    dashboardStatsState.stats!.ratings = [20, 0, 0, 0, 0, 0];
+    const rendered = await renderDashboard();
+    expect(rendered.textContent).toContain('dashboard.syncInterrupted');
+    expect(rendered.textContent).toContain('dashboard.firstRating');
+    expect(rendered.textContent).not.toContain('NaN');
+  });
+
   it('shows a compact Wantlist summary with a link to the Wantlist page', async () => {
     const rendered = await renderDashboard();
     const radarLink = requireElement(rendered.querySelector('a[href="/radar"]'), 'Radar link');
@@ -230,6 +251,9 @@ describe('Dashboard page', () => {
     expect(text).toContain(messages['dashboard.radar.activeOpportunities']);
     expect(text).toContain(messages['dashboard.radar.belowTarget']);
     expect(text).toContain(messages['dashboard.radar.alreadyOwned']);
+    expect(radarSection.querySelector('a[href="/radar?filter=high_priority"]')?.textContent).toContain('1');
+    expect(radarSection.querySelector('a[href="/radar?filter=in_collection"]')?.textContent).toContain('1');
+    expect(radarSection.querySelector('a[href="/radar?filter=everything"]')?.textContent).toContain('4');
     expect(text).toContain('4');
     expect(text).toContain('2');
     expect(text).toContain('1');

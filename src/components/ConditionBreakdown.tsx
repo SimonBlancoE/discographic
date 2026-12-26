@@ -25,15 +25,16 @@ function ConditionBreakdown({ conditions, folders }: { conditions: NamedCountRow
   const graded = conditions.filter((row) => row.name !== UNGRADED_CONDITION);
   const ungraded = conditions.find((row) => row.name === UNGRADED_CONDITION)?.count ?? 0;
 
-  if (!total) {
+  if (!total && !folders.length) {
     return null;
   }
 
   const segments = [...graded, ...(ungraded ? [{ name: UNGRADED_CONDITION, count: ungraded }] : [])];
 
   return (
-    <section className="glass-panel grid gap-6 p-5 lg:grid-cols-[1.4fr_1fr]" aria-labelledby="condition-title">
-      <div>
+    <section className={`glass-panel grid gap-6 p-5 [&>*]:min-w-0 ${total && folders.length ? 'lg:grid-cols-[1.4fr_1fr]' : ''}`}
+      aria-labelledby={total ? 'condition-title' : 'folder-title'}>
+      {total > 0 && <div>
         <h3 id="condition-title" className="flex items-center gap-2 font-display text-xl text-white">
           <Icon name="disc" size={18} className="text-emerald-300" />
           {t('condition.title')}
@@ -72,11 +73,11 @@ function ConditionBreakdown({ conditions, folders }: { conditions: NamedCountRow
             );
           })}
         </ul>
-      </div>
+      </div>}
 
       {folders.length ? (
         <div>
-          <h3 className="flex items-center gap-2 font-display text-xl text-white">
+          <h3 id="folder-title" className="flex items-center gap-2 font-display text-xl text-white">
             <Icon name="folder" size={18} className="text-brand-300" />
             {t('folders.title')}
           </h3>

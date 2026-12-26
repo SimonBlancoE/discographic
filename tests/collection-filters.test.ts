@@ -15,6 +15,7 @@ describe('collection filters', () => {
       label: '',
       folder: '',
       condition: '',
+      artist: '',
       rating: ''
     });
   });
@@ -84,12 +85,12 @@ describe('collection filters', () => {
     const db = new Database(':memory:');
     try {
       db.exec(`CREATE TABLE releases (
-        user_id INTEGER, genres TEXT, styles TEXT, formats TEXT, labels TEXT, year INTEGER, notes TEXT
+        user_id INTEGER, genres TEXT, styles TEXT, formats TEXT, labels TEXT, year INTEGER, notes TEXT, artist TEXT
       )`);
       migrateCollectionFacetRevision(db);
-      db.prepare('INSERT INTO releases VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      db.prepare('INSERT INTO releases VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
         9, '["Electronic"]', '["Techno"]', '[{"name":"Vinyl"}]',
-        JSON.stringify(labelNames.map((name) => ({ name }))), 1994, '[]',
+        JSON.stringify(labelNames.map((name) => ({ name }))), 1994, '[]', 'Jeff Mills',
       );
 
       const options = getCollectionFilterOptions(db, 9);

@@ -13,30 +13,30 @@ function toOptions(values: Array<string | number>, format: (value: string) => st
   return values.map((value) => ({ value: String(value), label: format(String(value)) }));
 }
 
-function LabelFilter({ value, labels, onChange }: { value: string; labels: string[]; onChange: (value: string) => void }) {
+function NameFilter({ name, value, names, onChange }: { name: 'artist' | 'label'; value: string; names: string[]; onChange: (value: string) => void }) {
   const { t } = useI18n();
   const id = useId();
   const [draft, setDraft] = useState(value);
   useEffect(() => { setDraft(value); }, [value]);
   const query = draft.trim().toLowerCase();
-  const matches = !query || draft === value ? labels : labels.filter(name => name.toLowerCase().includes(query));
+  const matches = !query || draft === value ? names : names.filter(name => name.toLowerCase().includes(query));
 
   // Native completion keeps the keyboard and mobile picker. Only mount a
-  // short list, even when thousands of different labels are available.
+  // short list, even when thousands of different names are available.
   function commit(text: string) {
-    const exact = labels.find(name => name === text) ?? labels.find(name => name.toLowerCase() === text.trim().toLowerCase());
+    const exact = names.find(name => name === text) ?? names.find(name => name.toLowerCase() === text.trim().toLowerCase());
     const next = text.trim() ? exact ?? value : '';
     setDraft(next);
     if (next !== value) onChange(next);
   }
   return (
     <label className="flex min-w-0 flex-col gap-1.5 text-xs uppercase tracking-[0.14em] text-slate-400">
-      <span>{t('collection.label')}</span>
-      <input type="search" value={draft} list={id} placeholder={t('collection.findLabel')} title={t('collection.labelHint')}
+      <span>{t(`collection.${name}`)}</span>
+      <input type="search" name={name} value={draft} list={id} placeholder={t(name === 'artist' ? 'collection.findArtist' : 'collection.findLabel')} title={t('collection.nameHint')}
         onChange={event => {
           const text = event.target.value;
           setDraft(text);
-          if ((!text || labels.includes(text)) && text !== value) onChange(text);
+          if ((!text || names.includes(text)) && text !== value) onChange(text);
         }}
         onKeyDown={event => {
           if (event.key === 'Enter') commit(draft);
@@ -47,7 +47,7 @@ function LabelFilter({ value, labels, onChange }: { value: string; labels: strin
       />
       <datalist id={id}>{matches.slice(0, 60).map(label => <option key={label} value={label} />)}</datalist>
       {draft !== value && <span role="status" className="normal-case tracking-normal">
-        {matches.length ? t('collection.labelHint') : t('collection.noLabel')}
+        {matches.length ? t('collection.nameHint') : t('collection.noName')}
       </span>}
     </label>
   );
@@ -67,6 +67,7 @@ function FilterPanel({
   const { t } = useI18n();
 
   const items: FilterItem[] = [
+    { key: 'artist', label: t('collection.artist'), options: (options.artists?.length ?? 0) > 100 ? [] : toOptions(options.artists || []) },
     { key: 'genre', label: t('collection.genre'), options: toOptions(options.genres || []) },
     { key: 'style', label: t('collection.style'), options: toOptions(options.styles || []) },
     { key: 'decade', label: t('collection.decade'), options: toOptions(options.decades || [], (value) => `${value}s`) },
@@ -109,13 +110,16 @@ function FilterPanel({
         </button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
         {items.map(item => item.key === 'label' && options.labels?.length > 100 ? (
-          <LabelFilter key="label" labels={options.labels} value={filters.label} onChange={value => onChange('label', value)} />
+          <NameFilter key="label" name="label" names={options.labels} value={filters.label} onChange={value => onChange('label', value)} />
+        ) : item.key === 'artist' && options.artists && options.artists.length > 100 ? (
+          <NameFilter key="artist" name="artist" names={options.artists} value={filters.artist} onChange={value => onChange('artist', value)} />
         ) : (
           <label key={item.key} className="flex min-w-0 flex-col gap-1.5 text-xs uppercase tracking-[0.14em] text-slate-400">
             <span>{item.label}</span>
             <select
+              name={item.key}
               value={filters[item.key] || ''}
               onChange={(event) => onChange(item.key, event.target.value)}
               className={`field-input normal-case tracking-normal ${filters[item.key] ? 'border-brand-300/50' : ''}`}

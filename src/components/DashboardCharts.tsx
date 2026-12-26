@@ -39,8 +39,8 @@ function DashboardCharts({ stats, onFilter }: {
   return (
     <section className="grid gap-6 xl:grid-cols-2">
       <ChartCard title={t('dashboard.genres')} description={t('dashboard.genresDesc')} hint={t('dashboard.tapHint')}><GenreChart data={stats.genres} onSelect={(value) => onFilter('genre', value)} /></ChartCard>
-      <ChartCard title={t('dashboard.decadesTitle')} description={t('dashboard.decadesDesc')}><DecadeChart data={stats.decades} /></ChartCard>
-      <ChartCard title={t('dashboard.formatsTitle')} description={t('dashboard.formatsDesc')}><FormatChart data={stats.formats} /></ChartCard>
+      <ChartCard title={t('dashboard.decadesTitle')} description={t('dashboard.decadesDesc')} hint={t('dashboard.chartBarHint')}><DecadeChart data={stats.decades} onSelect={value => onFilter('decade', value.replace(/s$/, ''))} /></ChartCard>
+      <ChartCard title={t('dashboard.formatsTitle')} description={t('dashboard.formatsDesc')} hint={t('dashboard.tapHint')}><FormatChart data={stats.formats} onSelect={value => onFilter('format', value)} /></ChartCard>
       <ChartCard title={t('dashboard.labelsTitle')} description={t('dashboard.labelsDesc')} hint={t('dashboard.labelHint')}><LabelChart data={stats.labels} onSelect={(value) => onFilter('label', value)} /></ChartCard>
       <ChartCard title={t('dashboard.stylesTitle')} description={t('dashboard.stylesDesc')} hint={t('dashboard.styleHint')}><StylesChart data={stats.styles} onSelect={(value) => onFilter('style', value)} /></ChartCard>
       <ChartCard title={t('dashboard.growthTitle')} description={t('dashboard.growthDesc')}><GrowthChart data={stats.growth} /></ChartCard>

@@ -45,7 +45,7 @@ export function buildReleaseFilterWhere({ userId, filters = {}, baseClauses = []
   baseClauses?: string[];
   mediaFieldId?: number | null;
 }): { clause: string; params: Array<string | number> } {
-  const { search, genre, style, decade, format, label, folder, condition, rating } = createCollectionFilters(filters);
+  const { search, artist, genre, style, decade, format, label, folder, condition, rating } = createCollectionFilters(filters);
   const clauses = ['user_id = ?', ...baseClauses];
   const params: Array<string | number> = [userId];
 
@@ -53,6 +53,11 @@ export function buildReleaseFilterWhere({ userId, filters = {}, baseClauses = []
     const query = catalogSearch(search, 'collection');
     clauses.push(...query.clauses);
     params.push(...query.params);
+  }
+
+  if (artist) {
+    clauses.push('artist = ?');
+    params.push(artist);
   }
 
   if (rating) {
@@ -114,6 +119,7 @@ export function buildReleaseFilterWhere({ userId, filters = {}, baseClauses = []
 }
 
 type CollectionFacets = {
+  artists: string[];
   genres: string[];
   styles: string[];
   formats: string[];
@@ -123,6 +129,7 @@ type CollectionFacets = {
 };
 
 type FacetRow = {
+  artist: string;
   genres: unknown;
   styles: unknown;
   formats: unknown;
@@ -167,7 +174,8 @@ function ranked(counts: Map<string, number>, limit = counts.size) {
 }
 
 function deriveCollectionFacets(db: Database.Database, userId: number, mediaFieldId: number | null, notesFieldId: number) {
-  const releases = db.prepare<[number], FacetRow>('SELECT genres, styles, formats, labels, year, notes FROM releases WHERE user_id = ?').iterate(userId);
+  const releases = db.prepare<[number], FacetRow>('SELECT artist, genres, styles, formats, labels, year, notes FROM releases WHERE user_id = ?').iterate(userId);
+  const artists = new Map<string, number>();
   const genres = new Map<string, number>();
   const styles = new Map<string, number>();
   const formats = new Map<string, number>();
@@ -177,6 +185,7 @@ function deriveCollectionFacets(db: Database.Database, userId: number, mediaFiel
   let notesRecords = 0;
 
   for (const release of releases) {
+    if (release.artist) artists.set(release.artist, (artists.get(release.artist) ?? 0) + 1);
     countEntries(genres, release.genres);
     countEntries(styles, release.styles);
     countEntries(formats, release.formats);
@@ -199,6 +208,7 @@ function deriveCollectionFacets(db: Database.Database, userId: number, mediaFiel
   const names = (counts: Map<string, number>) => [...counts.keys()].sort((a, b) => a.localeCompare(b));
   return {
     facets: {
+      artists: names(artists),
       genres: names(genres),
       styles: names(styles),
       decades: [...decades].sort((a, b) => a - b),
@@ -207,6 +217,7 @@ function deriveCollectionFacets(db: Database.Database, userId: number, mediaFiel
       conditions: [...conditions.keys()].filter(name => name !== UNGRADED_CONDITION),
     },
     breakdown: {
+      artists: ranked(artists, 20).map(({ name, count }) => ({ artist: name, count })),
       genres: ranked(genres, 12), styles: ranked(styles, 15), labels: ranked(labels, 20),
       formats: ranked(formats), conditions: ranked(conditions), notesRecords,
     },
@@ -215,6 +226,7 @@ function deriveCollectionFacets(db: Database.Database, userId: number, mediaFiel
 
 function copyFilterOptions(facets: CollectionFacets, folders: CollectionFolder[]): CollectionFacets & { folders: CollectionFolder[] } {
   return {
+    artists: [...facets.artists],
     genres: [...facets.genres],
     styles: [...facets.styles],
     decades: [...facets.decades],

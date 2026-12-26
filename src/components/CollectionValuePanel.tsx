@@ -9,7 +9,11 @@ import { useToast } from '../lib/ToastContext';
 import Icon from './Icon';
 
 function formatDay(date: string, locale: string) {
-  return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'es-ES', { day: 'numeric', month: 'short' }).format(new Date(`${date}T00:00:00Z`));
+  const day = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(day.getTime())) return '—';
+  return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'es-ES', {
+    day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC',
+  }).format(day);
 }
 
 function CollectionValuePanel({ value, onUpdated }: { value: DashboardCollectionValue; onUpdated: () => void }) {

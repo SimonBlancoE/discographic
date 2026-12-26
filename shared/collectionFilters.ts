@@ -1,5 +1,6 @@
 export const COLLECTION_FILTER_KEYS = Object.freeze([
   'search',
+  'artist',
   'genre',
   'style',
   'decade',
@@ -43,6 +44,7 @@ export function createCollectionFilters(source: CollectionFilterSource = null): 
     filters[key] = readFilterValue(source, key);
   }
 
+  if (/^\d{3,4}s$/i.test(filters.decade)) filters.decade = filters.decade.slice(0, -1);
   if (!/^[0-5]$/.test(filters.rating)) filters.rating = '';
   return filters;
 }

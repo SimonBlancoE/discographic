@@ -94,7 +94,7 @@ router.get('/', async (req, res) => {
     const displayCurrency = normalizeCurrency(req.query.currency || getSettingForUser(userId, 'currency', DEFAULT_CURRENCY));
     const radar = getRadarCounts(db, userId);
     const fieldMap = getCollectionFieldMap(userId);
-    const { genres, labels, formats, styles, notesRecords, conditions } =
+    const { artists, genres, labels, formats, styles, notesRecords, conditions } =
       getCollectionBreakdown(db, userId, fieldMap.mediaFieldId, fieldMap.notesFieldId);
     const totals = db.prepare<unknown[], Totals>(`
       SELECT COUNT(*) AS totalRecords,
@@ -140,14 +140,10 @@ router.get('/', async (req, res) => {
       LIMIT 10
     `).all(userId, MARKETPLACE_STATUS.PRICED);
 
-    const artists = db.prepare(`
-      SELECT artist, COUNT(*) AS count
-      FROM releases
-      WHERE user_id = ?
-      GROUP BY artist
-      ORDER BY count DESC, artist ASC
-      LIMIT 20
-    `).all(userId);
+    const recentCoverIds = db.prepare(`
+      SELECT id FROM releases WHERE user_id = ? AND cover_url IS NOT NULL AND cover_url != ''
+      ORDER BY date_added DESC, id DESC LIMIT 3
+    `).pluck().all(userId);
 
     const gradeOrder = (name: string) => {
       const index = fieldMap.mediaOptions.indexOf(name);
@@ -184,6 +180,7 @@ router.get('/', async (req, res) => {
         value_unavailable_records: totals.unavailable
       },
       ratings,
+      recentCoverIds,
       genres,
       decades,
       formats,

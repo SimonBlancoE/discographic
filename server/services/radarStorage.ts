@@ -410,6 +410,7 @@ export function getRadarSnapshot(db: Database.Database, userId: number, query?: 
     params.push(query);
   } else if (query && summary) {
     const filters = {
+      everything: '1',
       high_priority: `${ACTIVE} AND local_priority = 'high'`,
       in_collection: `${ACTIVE} AND ${OWNED}`,
       hidden: 'local_hidden = 1',

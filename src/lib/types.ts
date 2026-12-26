@@ -108,6 +108,7 @@ export type AccountUpdateResponse = AccountResponse & {
 };
 
 export type CollectionFilterOptions = {
+  artists?: string[];
   genres: string[];
   styles: string[];
   decades: number[];

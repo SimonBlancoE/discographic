@@ -77,6 +77,7 @@ export type DashboardStats = {
   };
   /** Counts indexed by stars. Zero is unrated. */
   ratings: number[];
+  recentCoverIds: number[];
   genres: NamedCountRow[];
   decades: NamedCountRow[];
   formats: NamedCountRow[];
@@ -282,6 +283,8 @@ export function normalizeDashboardStats(payload: UnknownRecord = {}): DashboardS
       value_failed_records: asNumber(totals.value_failed_records),
       value_unavailable_records: asNumber(totals.value_unavailable_records)
     },
+    recentCoverIds: asArray(payload.recentCoverIds)
+      .map(value => asNumber(value)).filter(id => Number.isSafeInteger(id) && id > 0).slice(0, 3),
     ratings: Array.from({ length: 6 }, (_, index) => Math.max(0, Math.trunc(asNumber(ratings[index])))),
     genres: normalizeNamedCountRows(payload.genres),
     decades: normalizeNamedCountRows(payload.decades),

@@ -19,8 +19,8 @@ export function migrateCollectionFacetRevision(db: Database.Database): void {
     END;
     DROP TRIGGER IF EXISTS collection_facets_update;
     CREATE TRIGGER collection_facets_update
-    AFTER UPDATE OF user_id, genres, styles, formats, labels, year, notes ON releases
-    WHEN NEW.user_id IS NOT OLD.user_id OR NEW.genres IS NOT OLD.genres
+    AFTER UPDATE OF user_id, artist, genres, styles, formats, labels, year, notes ON releases
+    WHEN NEW.user_id IS NOT OLD.user_id OR NEW.artist IS NOT OLD.artist OR NEW.genres IS NOT OLD.genres
       OR NEW.styles IS NOT OLD.styles OR NEW.formats IS NOT OLD.formats
       OR NEW.labels IS NOT OLD.labels OR NEW.year IS NOT OLD.year OR NEW.notes IS NOT OLD.notes
     BEGIN

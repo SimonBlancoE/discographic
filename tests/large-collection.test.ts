@@ -115,6 +115,10 @@ it('syncs and browses a large collection and Wantlist through the real routes', 
   const first: CollectionResponse = await read('/collection?limit=100');
   expect(first.pagination).toEqual({ page: 1, limit: 100, total: COLLECTION_SIZE, totalPages: 121 });
   expect(first.releases).toHaveLength(100);
+  expect(first.filters.artists).toContain('Artist 1');
+  const artist: CollectionResponse = await read('/collection?artist=Artist+1&facets=0&limit=100');
+  expect(artist.pagination.total).toBeGreaterThan(40);
+  expect(artist.releases.every(row => row.artist === 'Artist 1')).toBe(true);
   const last: CollectionResponse = await read('/collection?limit=100&page=121&facets=0');
   expect(last).not.toHaveProperty('filters');
   expect(last.releases).toHaveLength(37);
@@ -153,6 +157,9 @@ it('syncs and browses a large collection and Wantlist through the real routes', 
     notes_records: Math.ceil(COLLECTION_SIZE / 7),
   });
   expect(stats.ratings).toEqual([2007, 2006, 2006, 2006, 2006, 2006]);
+  for (const { artist, count } of stats.artists.slice(0, 2)) {
+    expect((await read('/collection?facets=0&artist=' + encodeURIComponent(artist))).pagination.total).toBe(count);
+  }
   expect(stats.radar).toMatchObject({ totalWanted: WANTLIST_SIZE, alreadyOwned: Math.ceil(WANTLIST_SIZE / 2) });
   expect(stats.conditions.reduce((total, row) => total + row.count, 0)).toBe(COLLECTION_SIZE);
   const radar = await read('/radar?page=1&limit=50');
@@ -166,6 +173,7 @@ it('syncs and browses a large collection and Wantlist through the real routes', 
   expect((await read('/radar?page=1&filter=in_collection')).pagination.total).toBe(Math.ceil(WANTLIST_SIZE / 2));
   db.prepare(`UPDATE radar_releases SET local_priority = 'high', local_note = 'Edición verde',
     local_hidden = (id = 2) WHERE user_id = ? AND id IN (1, 2)`).run(userId);
+  expect((await read('/radar?page=1&search=edicion&filter=everything')).pagination.total).toBe(2);
   const high = await read('/radar?page=1&search=verde%20edicion&filter=high_priority');
   expect(high.items).toMatchObject([{ id: 1 }]);
   expect(high.pagination).toMatchObject({ highPriority: 1, total: 1 });

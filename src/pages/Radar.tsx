@@ -37,7 +37,7 @@ const RADAR_FILTERS = [
   { id: 'resolved', labelKey: 'radar.summary.resolved' },
   { id: 'missing_from_source', labelKey: 'radar.summary.missingFromSource' },
 ] as const;
-type RadarFilterId = typeof RADAR_FILTERS[number]['id'];
+type RadarFilterId = typeof RADAR_FILTERS[number]['id'] | 'everything';
 const RADAR_SORTS = ['priority', 'added', 'artist', 'title', 'year', 'target'];
 
 const RADAR_RELEASE_FIELD_LABEL_CLASS = 'text-[11px] uppercase tracking-[0.14em] text-slate-500';
@@ -128,6 +128,8 @@ function isActiveRadarItem(item: RadarRelease): boolean {
 
 function matchesRadarFilter(item: RadarRelease, filterId: RadarFilterId): boolean {
   switch (filterId) {
+    case 'everything':
+      return true;
     case 'all':
       return isActiveRadarItem(item);
     case 'high_priority':
@@ -151,6 +153,7 @@ function RadarFilterPanel({ radar, selectedFilter, t, onFilterChange }: {
 }) {
   const { pagination, summary, items } = radar;
   const counts = pagination && {
+    everything: summary.total,
     all: summary.active,
     high_priority: pagination.highPriority,
     in_collection: pagination.inCollection,
@@ -164,6 +167,9 @@ function RadarFilterPanel({ radar, selectedFilter, t, onFilterChange }: {
     <div data-radar-filter-panel="true">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-xs uppercase tracking-[0.14em] text-slate-400">{t('radar.filtersTitle')}</p>
+        <button type="button" className="text-sm text-brand-200 hover:text-brand-100 aria-pressed:underline"
+          data-radar-filter="everything" aria-pressed={selectedFilter === 'everything'}
+          onClick={() => onFilterChange('everything')}>{t('radar.showAll')}</button>
         <p className="text-sm text-slate-400" role="status">
           {t('radar.filterCount', {
             count: pagination?.total ?? count(selectedFilter),
@@ -368,7 +374,8 @@ function Radar() {
   const { page, limit } = readPaging(params);
   const search = params.get('search')?.trim() || '';
   const sort = RADAR_SORTS.find(key => key === params.get('sort')) ?? 'priority';
-  const selectedFilter = RADAR_FILTERS.find(row => row.id === params.get('filter'))?.id ?? 'all';
+  const selectedFilter = params.get('filter') === 'everything' ? 'everything'
+    : RADAR_FILTERS.find(row => row.id === params.get('filter'))?.id ?? 'all';
   const filteredItems = radar.pagination ? radar.items : radar.items.filter(item => matchesRadarFilter(item, selectedFilter));
   const hasWantlistSyncResult = updateRun.wantlist.totalFetched > 0;
   const hasItems = radar.pagination ? radar.summary.total > 0 : radar.items.length > 0;

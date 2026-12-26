@@ -341,7 +341,7 @@ describe('Collection page', () => {
       const search = rendered.querySelector<HTMLInputElement>('input[type=search]')!;
       await act(async () => { typeSearch(search, 'angela verano'); });
       await act(async () => { rendered.querySelector<HTMLButtonElement>('[aria-controls="collection-filters"]')!.click(); });
-      const genre = rendered.querySelector<HTMLSelectElement>('#collection-filters select')!;
+      const genre = rendered.querySelector<HTMLSelectElement>('#collection-filters select[name="genre"]')!;
       await act(async () => { genre.value = 'Jazz'; genre.dispatchEvent(new Event('change', { bubbles: true })); });
       expect(getCollection).toHaveBeenCalledTimes(2);
       await act(async () => { await vi.advanceTimersByTimeAsync(310); });

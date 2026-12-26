@@ -112,11 +112,12 @@ describe('Preferences storage (settings table)', () => {
           search: '',
           genre: 'Jazz',
           style: '',
-          decade: '1970s',
+          decade: '1970',
           format: 'Vinyl',
           label: '',
           folder: '',
           condition: '',
+          artist: '',
           rating: ''
         }
       }
@@ -133,6 +134,7 @@ describe('Preferences storage (settings table)', () => {
           label: '',
           folder: '',
           condition: '',
+          artist: '',
           rating: ''
         }
       }

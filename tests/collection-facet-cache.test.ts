@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getCollectionFilterOptions } from '../server/services/releaseFilters.js';
 import { migrateCollectionFacetRevision } from '../server/services/collectionFacetRevision.js';
 
-const facetSql = 'SELECT genres, styles, formats, labels, year, notes FROM releases WHERE user_id = ?';
+const facetSql = 'SELECT artist, genres, styles, formats, labels, year, notes FROM releases WHERE user_id = ?';
 const databases: Database.Database[] = [];
 const directories: string[] = [];
 
@@ -21,7 +21,7 @@ function openDatabase(filename = ':memory:') {
   });
   databases.push(db);
   db.exec(`CREATE TABLE IF NOT EXISTS releases (
-    id INTEGER PRIMARY KEY, user_id INTEGER, genres TEXT, styles TEXT,
+    id INTEGER PRIMARY KEY, user_id INTEGER, artist TEXT, genres TEXT, styles TEXT,
     formats TEXT, labels TEXT, year INTEGER, notes TEXT
   )`);
   migrateCollectionFacetRevision(db);
@@ -101,9 +101,19 @@ describe('Local collection filter facet cache', () => {
     db.prepare('UPDATE releases SET genres = ?, styles = ?, formats = ?, labels = ?, notes = ?')
       .run('["Jazz",null,7,{}]', '{}', '[{"name":"Vinyl"},"CD",{}]', 'broken JSON', '{}');
     expect(getCollectionFilterOptions(db, 1)).toEqual({
-      genres: ['Jazz'], styles: [], formats: ['CD', 'Vinyl'], labels: [],
+      artists: [], genres: ['Jazz'], styles: [], formats: ['CD', 'Vinyl'], labels: [],
       decades: [1990], folders: [], conditions: [],
     });
+  });
+
+  it('invalidates the exact artist selector after a metadata correction', () => {
+    const { db, scans } = openDatabase();
+    insertRelease(db);
+    db.prepare('UPDATE releases SET artist = ?').run('Echo');
+    expect(getCollectionFilterOptions(db, 1).artists).toEqual(['Echo']);
+    db.prepare('UPDATE releases SET artist = ?').run('Écho');
+    expect(getCollectionFilterOptions(db, 1).artists).toEqual(['Écho']);
+    expect(scans()).toBe(2);
   });
 
   it('invalidates after inserts, detail updates, imported notes, deletes and account reset', () => {
@@ -123,7 +133,7 @@ describe('Local collection filter facet cache', () => {
     expect(getCollectionFilterOptions(db, 1).genres).toEqual(['Jazz']);
     db.prepare('DELETE FROM releases WHERE user_id = ?').run(1);
     expect(getCollectionFilterOptions(db, 1)).toEqual({
-      genres: [], styles: [], decades: [], formats: [], labels: [], folders: [], conditions: [],
+      artists: [], genres: [], styles: [], decades: [], formats: [], labels: [], folders: [], conditions: [],
     });
     expect(scans()).toBe(6);
   });
@@ -242,6 +252,7 @@ describe('Local collection filter facet cache', () => {
     insertRelease(db, 1, 'Jazz');
     db.prepare('UPDATE releases SET notes = ? WHERE id = 2').run('[{"field_id":1,"value":"Good (G)"}]');
     const options = getCollectionFilterOptions(db, 1);
+    options.artists.push('Injected');
     options.genres.push('Injected');
     options.styles.length = 0;
     options.formats.push('CD');
@@ -250,7 +261,7 @@ describe('Local collection filter facet cache', () => {
     options.conditions.sort();
 
     expect(getCollectionFilterOptions(db, 1)).toEqual({
-      genres: ['Electronic', 'Jazz'], styles: ['Techno'], formats: ['Vinyl'], labels: ['Warp'],
+      artists: [], genres: ['Electronic', 'Jazz'], styles: ['Techno'], formats: ['Vinyl'], labels: ['Warp'],
       decades: [1990], folders: [], conditions: ['Mint (M)', 'Good (G)'],
     });
     expect(scans()).toBe(1);

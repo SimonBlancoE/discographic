@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import type { DashboardRadarSummary, DashboardStats, NamedCountRow } from '../../shared/contracts/dashboardStats.js';
+import type { DashboardRadarSummary, DashboardStats } from '../../shared/contracts/dashboardStats.js';
+import CoverImage from '../components/CoverImage';
 import ConfettiBurst from '../components/ConfettiBurst';
 import AchievementsPanel from '../components/AchievementsPanel';
 import { DashboardSkeleton } from '../components/LoadingSkeletons';
@@ -39,18 +40,22 @@ const RADAR_SUMMARY_METRICS = [
   {
     labelKey: 'dashboard.radar.totalWanted',
     valueKey: 'totalWanted',
+    to: '/radar?filter=everything',
   },
   {
     labelKey: 'dashboard.radar.activeOpportunities',
     valueKey: 'activeOpportunities',
+    to: '/radar',
   },
   {
     labelKey: 'dashboard.radar.belowTarget',
     valueKey: 'belowTarget',
+    to: '/radar?filter=high_priority',
   },
   {
     labelKey: 'dashboard.radar.alreadyOwned',
     valueKey: 'alreadyOwned',
+    to: '/radar?filter=in_collection',
   },
 ] as const;
 
@@ -77,23 +82,30 @@ function greetingKey(date = new Date()): string {
 function WelcomePanel({ stats }: { stats: DashboardStats }) {
   const { t } = useI18n();
   const { user } = useAuth();
-  const decades = stats.decades.map((row) => row.name);
+  const decades = stats.decades.map((row) => row.name.replace(/s$/, ''));
   const topGenre = stats.genres[0]?.name;
-  const covers = stats.topValue.slice(0, 3);
+  const covers = stats.recentCoverIds;
+  const last = stats.lastSync;
+  const syncLabel = !last ? t('dashboard.syncMissing')
+    : last.status === 'running' ? t('sync.running')
+    : t(last.status === 'completed' ? 'dashboard.lastSync' : 'dashboard.syncInterrupted',
+      { date: formatDate(last.finished_at || last.started_at) });
 
   return (
     <section className="glass-panel @container relative overflow-hidden" aria-labelledby="welcome-title">
-      <div className="grid items-center gap-6 p-6 sm:p-8 @[40rem]:grid-cols-[minmax(0,1fr)_14rem]">
+      <div className={`grid items-center gap-6 p-5 sm:p-7 ${covers.length ? '@[40rem]:grid-cols-[minmax(0,1fr)_14rem]' : ''}`}>
       <div className="min-w-0">
-        <p className="text-sm text-slate-400">
+        <p className="break-all text-sm text-slate-400">
           {t(greetingKey(), { name: user?.username || '' })}
         </p>
         <h1 id="welcome-title" className="mt-2 font-display text-3xl font-semibold leading-tight text-white sm:text-4xl">
           {t('dashboard.welcomeHeadline', { count: formatNumber(stats.totals.total_records || 0) })}
         </h1>
         {topGenre && decades.length ? (
-          <p className="mt-3 text-base text-slate-300">
-            {t('dashboard.welcomeSummary', { genre: topGenre, from: decades[0], to: decades[decades.length - 1] })}
+          <p className="mt-3 text-base wrap-anywhere text-slate-300">
+            {decades.length === 1
+              ? t('dashboard.welcomeSingle', { genre: topGenre, decade: decades[0] })
+              : t('dashboard.welcomeSummary', { genre: topGenre, from: decades[0], to: decades[decades.length - 1] })}
           </p>
         ) : null}
         <div className="mt-6 flex flex-wrap gap-2">
@@ -101,25 +113,20 @@ function WelcomePanel({ stats }: { stats: DashboardStats }) {
           <Link to="/wall" className="secondary-button">{t('dashboard.openWall')}</Link>
         </div>
         <p className="mt-5 text-xs text-slate-500">
-          {t('dashboard.lastSync', { date: formatDate(stats.lastSync?.finished_at) })}
+          {syncLabel}
         </p>
       </div>
 
-      {covers.length === 3 ? (
-        // Its own grid column, so it can never sit on top of the headline; hidden when the panel is narrow.
+      {covers.length > 0 && (
         <div className="pointer-events-none relative hidden h-40 w-56 justify-self-end @[40rem]:block" aria-hidden="true">
-          {covers.map((release, index) => (
-            <img
-              key={release.id}
-              src={`/api/media/cover/${release.id}?variant=wall`}
-              alt=""
-              className="absolute top-0 h-40 w-40 rounded-md object-cover shadow-[0_16px_32px_rgba(0,0,0,0.5)]"
-              style={{ right: `${index * 28}px`, transform: `rotate(${(index - 1) * 4}deg)`, zIndex: 3 - index, filter: index ? 'brightness(0.7)' : undefined }}
-              onError={(event) => { event.currentTarget.style.display = 'none'; }}
-            />
+          {covers.map((id, index) => (
+            <div key={id} className="absolute top-0 h-40 w-40 overflow-hidden rounded-md shadow-[0_16px_32px_rgba(0,0,0,0.5)]"
+              style={{ right: `${index * 28}px`, transform: `rotate(${(index - (covers.length - 1) / 2) * 5}deg)`, zIndex: 3 - index, filter: index ? 'brightness(0.75)' : undefined }}>
+              <CoverImage src={`/api/media/cover/${id}?variant=wall`} loading="lazy" alt="" className="h-full w-full object-cover" />
+            </div>
           ))}
         </div>
-      ) : null}
+      )}
       </div>
     </section>
   );
@@ -128,9 +135,9 @@ function WelcomePanel({ stats }: { stats: DashboardStats }) {
 function StatCard({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
     <div className="glass-panel stat-card @container min-w-0 p-4 sm:p-5">
-      <p className="text-xs uppercase tracking-[0.14em] text-slate-500">{label}</p>
+      <p className="text-xs uppercase tracking-[0.1em] wrap-anywhere text-slate-400">{label}</p>
       <p className="mt-2 truncate font-display text-2xl text-white @[14rem]:text-3xl" title={value}>{value}</p>
-      {detail ? <p className="mt-1 truncate text-sm text-slate-400" title={detail}>{detail}</p> : null}
+      {detail ? <p className="mt-1 text-sm text-slate-400" title={detail}>{detail}</p> : null}
     </div>
   );
 }
@@ -146,15 +153,15 @@ function CoverageMetric({ label, value, total, helper }: {
 
   return (
     <div className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-4">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs uppercase tracking-[0.14em] text-slate-500">{label}</p>
+          <p className="text-xs uppercase tracking-[0.1em] wrap-anywhere text-slate-400">{label}</p>
           <p className="mt-3 font-display text-3xl text-white">{percent}%</p>
         </div>
-        <span className="text-xs tabular-nums text-slate-500">{value}/{total}</span>
+        <span className="text-xs tabular-nums text-slate-500">{formatNumber(value)} / {formatNumber(total)}</span>
       </div>
       <div className="mt-4 h-1.5 rounded-full bg-white/5">
-        <div className="h-full rounded-full bg-brand-400" style={{ width: `${Math.max(percent, value ? 10 : 0)}%` }} />
+        <div className="h-full rounded-full bg-brand-400" style={{ width: `${total ? (100 * value / total) : 0}%` }} />
       </div>
       <p className="mt-3 text-sm text-slate-400">{helper(remaining)}</p>
     </div>
@@ -204,28 +211,67 @@ function CoveragePanel({ totals }: { totals: DashboardStats['totals'] }) {
   );
 }
 
-function RadarSummaryPanel({ radar }: { radar: DashboardRadarSummary }) {
-  const { t } = useI18n();
+function RatingsPanel({ ratings }: { ratings: number[] }) {
+  const { locale, t } = useI18n();
+  const total = ratings.reduce((sum, count) => sum + count, 0);
+  const rated = total - ratings[0];
+  const points = ratings.reduce((sum, count, stars) => sum + count * stars, 0);
 
   return (
-    <section className="glass-panel overflow-hidden p-5">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    <section className="glass-panel min-w-0 p-5" aria-labelledby="ratings-title">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-xs uppercase tracking-[0.14em] text-slate-500">{t('dashboard.radarTitle')}</p>
-          <h3 className="mt-2 font-display text-2xl text-white">{t('nav.radar')}</h3>
-          <p className="mt-2 max-w-2xl text-sm text-slate-400">{t('dashboard.radarBody')}</p>
+          <h2 id="ratings-title" className="font-display text-xl text-white">{t('dashboard.yourRatings')}</h2>
+          <p className="mt-1 text-sm text-slate-400">
+            {rated ? t('dashboard.ratingsSummary', { count: formatNumber(rated) }) : t('dashboard.firstRating')}
+          </p>
         </div>
-        <Link to="/radar" className="secondary-button self-start">
+        {rated > 0 && (
+          <p className="text-2xl font-semibold tabular-nums text-brand-200">
+            <span className="sr-only">{t('dashboard.ownScore')} </span>
+            {(points / rated).toLocaleString(locale, { maximumFractionDigits: 2 })} <span aria-hidden="true">★</span>
+          </p>
+        )}
+      </div>
+      <div className="mt-3">
+        {[5, 4, 3, 2, 1, 0].map(stars => (
+          <Link to={`/collection?rating=${stars}`} key={stars}
+            className="grid min-h-9 grid-cols-[5.5rem_1fr_auto] items-center gap-3 rounded-lg px-1 text-sm tabular-nums text-stone-200 transition hover:bg-white/5">
+            {stars ? <span className="tracking-wider text-brand-300">
+              <span className="sr-only">{t('collection.ratingValue', { value: stars })}</span>
+              <span aria-hidden="true">{'★'.repeat(stars)}</span>
+            </span> : <span className="text-xs text-stone-300">{t('collection.unrated')}</span>}
+            <span className="h-2 overflow-hidden rounded-full bg-white/5">
+              <span className={`block h-full rounded-full ${stars ? 'bg-brand-400' : 'bg-stone-500'}`}
+                style={{ width: `${total ? ratings[stars] * 100 / total : 0}%` }} />
+            </span>
+            <span className="min-w-[4ch] text-right">{formatNumber(ratings[stars])}</span>
+          </Link>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-slate-400">{t('dashboard.ratingsHint')}</p>
+    </section>
+  );
+}
+
+function RadarSummaryPanel({ radar }: { radar: DashboardRadarSummary }) {
+  const { t } = useI18n();
+  return (
+    <section className="glass-panel min-w-0 p-5" aria-labelledby="radar-title">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="radar-title" className="font-display text-xl text-white">{t('dashboard.radarTitle')}</h2>
+        <Link to="/radar" className="text-sm font-medium text-brand-200 hover:text-brand-100">
           {t('dashboard.radarOpen')}
         </Link>
       </div>
-
-      <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        {RADAR_SUMMARY_METRICS.map(({ labelKey, valueKey }) => (
-          <div key={labelKey} className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-4">
-            <p className="text-xs uppercase tracking-[0.14em] text-slate-500">{t(labelKey)}</p>
-            <p className="mt-3 font-display text-3xl text-white">{formatNumber(radar[valueKey])}</p>
-          </div>
+      <p className="mt-1 text-sm text-slate-400">{t('dashboard.radarBody')}</p>
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        {RADAR_SUMMARY_METRICS.map(({ labelKey, valueKey, to }) => (
+          <Link key={labelKey} to={to}
+            className="min-w-0 rounded-xl border border-white/5 bg-black/20 p-3 transition hover:border-brand-300/40 hover:bg-white/5 sm:p-4">
+            <p className="text-xs uppercase tracking-wide text-slate-400">{t(labelKey)}</p>
+            <p className="mt-2 font-display text-2xl tabular-nums text-white sm:text-3xl">{formatNumber(radar[valueKey])}</p>
+          </Link>
         ))}
       </div>
     </section>
@@ -313,7 +359,9 @@ function Dashboard() {
       {
         label: t('dashboard.collectionValue'),
         value: stats.totals.total_value ? formatCurrency(stats.totals.total_value, currency) : '-',
-        detail: t('dashboard.marketToday'),
+        detail: t('dashboard.pricedHint', {
+          priced: formatNumber(stats.totals.priced_records), total: formatNumber(stats.totals.total_records),
+        }),
       },
       {
         label: t('dashboard.topArtist'),
@@ -383,6 +431,11 @@ function Dashboard() {
         {statCards.map((card) => <StatCard key={card.label} {...card} />)}
       </section>
 
+      <div className="grid gap-6 xl:grid-cols-2">
+        <RatingsPanel ratings={stats.ratings} />
+        <RadarSummaryPanel radar={stats.radar} />
+      </div>
+
       <Suspense fallback={<ChartsFallback panels={1} className="grid" />}>
         <CollectionValuePanel value={stats.collectionValue} onUpdated={() => { void refresh(); }} />
       </Suspense>
@@ -395,9 +448,9 @@ function Dashboard() {
         <DashboardCharts stats={stats} onFilter={openCollectionFilter} />
       </Suspense>
 
-      <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+      <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr] [&>*]:min-w-0">
         <div className="glass-panel p-5">
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-display text-xl text-slate-50">{t('dashboard.marketplaceTop')}</h3>
               <p className="text-sm text-slate-400">{t('dashboard.marketplaceDesc')}</p>
@@ -446,14 +499,14 @@ function Dashboard() {
             {stats.artists.slice(0, 10).map((artist, index) => (
               <Link
                 key={artist.artist}
-                to={`/collection?${new URLSearchParams({ search: artist.artist }).toString()}`}
+                to={`/collection?${new URLSearchParams({ artist: artist.artist }).toString()}`}
                 className="flex items-center justify-between rounded-xl border border-white/5 bg-white/3 px-3 py-2 transition hover:border-brand-300/40 hover:bg-white/[0.07]"
               >
-                <div className="flex items-center gap-3 transition hover:text-brand-200">
+                <div className="flex min-w-0 items-center gap-3 transition hover:text-brand-200">
                   <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/5 text-xs tabular-nums text-slate-300">{index + 1}</span>
-                  <span className="font-medium text-slate-100">{artist.artist}</span>
+                  <span className="truncate font-medium text-slate-100" title={artist.artist}>{artist.artist}</span>
                 </div>
-                <span className="text-sm text-slate-400">{t('dashboard.records', { count: formatNumber(artist.count) })}</span>
+                <span className="ml-2 shrink-0 text-sm text-slate-400">{t('dashboard.records', { count: formatNumber(artist.count) })}</span>
               </Link>
             ))}
           </div>
@@ -461,8 +514,6 @@ function Dashboard() {
       </section>
 
       <CoveragePanel totals={stats.totals} />
-
-      <RadarSummaryPanel radar={stats.radar} />
 
       <RandomReleaseCard />
 

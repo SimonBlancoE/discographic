@@ -46,6 +46,8 @@ function GrowthChart({ data }: { data: GrowthRow[] }) {
     });
   }, [data]);
 
+  if (!cumulative.length) return <p className="text-sm text-slate-400">{t('dashboard.chartEmpty')}</p>;
+
   return (
     <div className="chart-wrap h-64">
       <ResponsiveContainer width="100%" height="100%">
@@ -66,7 +68,7 @@ function GrowthChart({ data }: { data: GrowthRow[] }) {
             stroke={CHART_COLORS.mark}
             strokeWidth={2}
             fill="url(#growthGradient)"
-            dot={false}
+            dot={cumulative.length === 1}
             activeDot={{ r: 4, fill: CHART_COLORS.mark }}
           />
         </AreaChart>

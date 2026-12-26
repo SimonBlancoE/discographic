@@ -14,6 +14,7 @@ describe('dashboard stats contract', () => {
         value_failed_records: 0,
         value_unavailable_records: 0
       },
+      recentCoverIds: [],
       ratings: [0, 0, 0, 0, 0, 0],
       genres: [],
       decades: [],
