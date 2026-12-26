@@ -469,8 +469,8 @@
 
   .release-grid {
     display: grid;
-    gap: 0.75rem;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 156px), 1fr));
+    gap: 0.625rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 154px), 1fr));
   }
 
   @media (min-width: 640px) {

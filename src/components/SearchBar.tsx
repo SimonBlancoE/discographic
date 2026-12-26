@@ -44,7 +44,7 @@ function SearchBar({ value, onChange, placeholder }: SearchProps) {
         placeholder={label}
         aria-label={label}
         title={placeholder || t('collection.searchHint')}
-        className="h-6 w-full min-w-0 bg-transparent text-base text-slate-100 outline-hidden placeholder:text-sm placeholder:text-slate-500 sm:text-sm [&::-webkit-search-cancel-button]:hidden"
+        className="h-6 w-full min-w-0 bg-transparent text-base text-slate-100 outline-hidden placeholder:text-sm max-[380px]:placeholder:text-xs placeholder:text-slate-500 sm:text-sm [&::-webkit-search-cancel-button]:hidden"
       />
       {draft ? (
         <button type="button" onClick={() => { submit(''); input.current?.focus(); }}

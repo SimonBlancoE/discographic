@@ -479,7 +479,7 @@ function Collection() {
             aria-controls="collection-filters"
             className={`secondary-button max-sm:px-3 ${activeFilterCount ? 'border-brand-300/40' : ''}`}
           >
-            <Icon name="filter" size={16} />
+            <Icon name="filter" size={16} className="max-[380px]:hidden" />
             {t('collection.filtersTitle')}
             {activeFilterCount ? <span className="rounded-full bg-brand-400 px-1.5 text-xs font-medium text-slate-950">{activeFilterCount}</span> : null}
           </button>
@@ -488,6 +488,7 @@ function Collection() {
             <select
               value={sortBy}
               onChange={(event) => handleSort(event.target.value as TableSortColumn)}
+              title={t(sortOption(sortBy).labelKey)}
               className="min-w-0 bg-transparent text-ellipsis text-slate-100 max-sm:w-full"
             >
               {SORT_OPTIONS.map((option) => (

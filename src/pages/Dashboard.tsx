@@ -93,52 +93,53 @@ function WelcomePanel({ stats }: { stats: DashboardStats }) {
 
   return (
     <section className="glass-panel @container relative flex items-center overflow-hidden bg-[radial-gradient(ellipse_at_92%_35%,rgba(209,164,90,.105),transparent_65%)]" aria-labelledby="welcome-title">
-      <div className={`grid w-full items-center gap-6 p-5 sm:p-7 ${covers.length ? '@[40rem]:grid-cols-[minmax(0,1fr)_14rem]' : ''}`}>
-      <div className="min-w-0">
-        <p className="break-all text-sm text-slate-400">
-          {t(greetingKey(), { name: user?.username || '' })}
-        </p>
-        <h1 id="welcome-title" className="mt-2 font-display text-3xl font-semibold leading-tight text-white sm:text-4xl">
-          {t('dashboard.welcomeHeadline', { count: formatNumber(stats.totals.total_records || 0) })}
-        </h1>
-        {topGenre && decades.length ? (
-          <p className="mt-3 text-base wrap-anywhere text-slate-300">
-            {decades.length === 1
-              ? t('dashboard.welcomeSingle', { genre: topGenre, decade: decades[0] })
-              : t('dashboard.welcomeSummary', { genre: topGenre, from: decades[0], to: decades[decades.length - 1] })}
+      <div className={`grid w-full items-center p-5 sm:p-7 ${covers.length ? 'grid-cols-[minmax(0,1fr)_auto] gap-x-3 @[40rem]:gap-x-6' : ''}`}>
+        <div className="min-w-0">
+          <p className="break-all text-sm text-slate-400">
+            {t(greetingKey(), { name: user?.username || '' })}
           </p>
-        ) : null}
-        <div className="mt-6 flex flex-wrap gap-2">
-          <Link to="/collection" className="primary-button">{t('dashboard.exploreCollection')}</Link>
-          <Link to="/wall" className="secondary-button">{t('dashboard.openWall')}</Link>
+          <h1 id="welcome-title" className="mt-2 font-display text-2xl font-semibold leading-tight text-pretty wrap-anywhere text-white @[24rem]:text-3xl @[40rem]:text-4xl">
+            {t('dashboard.welcomeHeadline', { count: formatNumber(stats.totals.total_records || 0) })}
+          </h1>
         </div>
-        <p className="mt-5 text-xs text-slate-500">
-          {syncLabel}
-        </p>
-      </div>
 
-      {covers.length > 0 && (
-        <div className="pointer-events-none relative hidden h-40 w-56 justify-self-end @[40rem]:block" aria-hidden="true">
-          {covers.map((id, index) => (
-            <div key={id} className="absolute top-0 h-40 w-40 overflow-hidden rounded-md shadow-[0_16px_32px_rgba(0,0,0,0.5)]"
-              style={{ right: `${index * 28}px`, transform: `rotate(${(index - (covers.length - 1) / 2) * 5}deg)`, zIndex: 3 - index, filter: index ? 'brightness(0.75)' : undefined }}>
-              <CoverImage src={`/api/media/cover/${id}?variant=wall`} loading="lazy" alt="" className="h-full w-full object-cover" />
-            </div>
-          ))}
+        {covers.length > 0 && (
+          <div className="pointer-events-none relative col-start-2 row-start-1 h-14 w-20 justify-self-end @[21rem]:h-20 @[21rem]:w-28 @[40rem]:row-span-2 @[40rem]:h-40 @[40rem]:w-56" aria-hidden="true">
+            {covers.map((id, index) => (
+              <div key={id} className="absolute top-0 aspect-square h-full overflow-hidden rounded-md shadow-[0_16px_32px_rgba(0,0,0,0.5)]"
+                style={{ right: `${index * 12.5}%`, transform: `rotate(${(index - (covers.length - 1) / 2) * 5}deg)`, zIndex: 3 - index, filter: index ? 'brightness(0.75)' : undefined }}>
+                <CoverImage src={`/api/media/cover/${id}?variant=wall`} loading="lazy" alt="" className="h-full w-full object-cover" />
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="col-span-full min-w-0 @[40rem]:col-span-1">
+          {topGenre && decades.length ? (
+            <p className="mt-3 text-base wrap-anywhere text-slate-300">
+              {decades.length === 1
+                ? t('dashboard.welcomeSingle', { genre: topGenre, decade: decades[0] })
+                : t('dashboard.welcomeSummary', { genre: topGenre, from: decades[0], to: decades[decades.length - 1] })}
+            </p>
+          ) : null}
+          <div className="mt-6 flex flex-wrap gap-2 max-[380px]:[&>a]:px-2 max-[380px]:[&>a]:text-[13px]">
+            <Link to="/collection" className="primary-button">{t('dashboard.exploreCollection')}</Link>
+            <Link to="/wall" className="secondary-button">{t('dashboard.openWall')}</Link>
+          </div>
+          <p className="mt-5 text-xs text-slate-500">{syncLabel}</p>
         </div>
-      )}
       </div>
     </section>
   );
 }
 
-function StatCard({ label, value, detail }: { label: string; value: string; detail?: string }) {
+function StatCard({ to, label, value, detail }: { to: string; label: string; value: string; detail?: string }) {
   return (
-    <div className="glass-panel stat-card @container min-w-0 p-3 sm:p-5">
+    <Link to={to} className="glass-panel stat-card @container min-w-0 p-3 no-underline sm:p-5">
       <p className="text-xs uppercase tracking-[0.1em] wrap-anywhere text-slate-400">{label}</p>
       <p className="mt-2 font-display text-lg leading-tight wrap-anywhere text-white @[9rem]:text-xl @[12rem]:text-2xl @[15rem]:text-3xl" title={value}>{value}</p>
       {detail ? <p className="mt-1 text-sm text-slate-400" title={detail}>{detail}</p> : null}
-    </div>
+    </Link>
   );
 }
 
@@ -352,11 +353,13 @@ function Dashboard() {
 
     return [
       {
+        to: '/collection?sort=date_added&order=desc',
         label: t('dashboard.totalRecords'),
         value: formatNumber(stats.totals.total_records || 0),
         detail: t('dashboard.months', { count: stats.growth.length }),
       },
       {
+        to: '/collection?sort=estimated_value&order=desc',
         label: t('dashboard.collectionValue'),
         value: stats.totals.total_value ? formatCurrency(stats.totals.total_value, currency) : '-',
         detail: t('dashboard.pricedHint', {
@@ -364,11 +367,13 @@ function Dashboard() {
         }),
       },
       {
+        to: stats.artists[0] ? '/collection?' + new URLSearchParams({ artist: stats.artists[0].artist }) : '/collection',
         label: t('dashboard.topArtist'),
         value: stats.artists[0]?.artist || '-',
         detail: stats.artists[0] ? t('dashboard.records', { count: formatNumber(stats.artists[0].count) }) : undefined,
       },
       {
+        to: stats.genres[0] ? '/collection?' + new URLSearchParams({ genre: stats.genres[0].name }) : '/collection',
         label: t('dashboard.topGenre'),
         value: stats.genres[0]?.name || '-',
         detail: stats.genres[0] ? t('dashboard.records', { count: formatNumber(stats.genres[0].count) }) : undefined,

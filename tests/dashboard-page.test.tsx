@@ -226,7 +226,11 @@ describe('Dashboard page', () => {
     expect(group.textContent).toContain('3');
     expect(group.closest('section')?.textContent).toContain('4.75');
     expect(rendered.querySelector('a[href="/collection?rating=0"]')?.textContent).toContain('16');
-    expect(rendered.querySelector('a[href="/collection?artist=Basic+Channel"]')).not.toBeNull();
+    expect(rendered.querySelector('a.stat-card[href="/collection?artist=Basic+Channel"]')).not.toBeNull();
+    expect(rendered.querySelector('a.stat-card[href="/collection?genre=Techno"]')).not.toBeNull();
+    expect(rendered.querySelector('a.stat-card[href="/collection?sort=estimated_value&order=desc"]')).not.toBeNull();
+    expect(rendered.querySelector('a.stat-card[href="/collection?sort=date_added&order=desc"]')).not.toBeNull();
+    expect(rendered.querySelector('a:not(.stat-card)[href="/collection?artist=Basic+Channel"]')).not.toBeNull();
     expect(rendered.querySelector('img[src="/api/media/cover/14?variant=wall"]')).not.toBeNull();
   });
 
