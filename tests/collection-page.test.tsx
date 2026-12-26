@@ -186,6 +186,7 @@ async function changeCurrency(rendered: HTMLDivElement, value: string) {
 
 describe('Collection page', () => {
   beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     authState.accountUnavailable = false;
     authState.discogsConfigured = true;
     authState.currency = 'EUR';
@@ -206,6 +207,7 @@ describe('Collection page', () => {
     root = null;
     container?.remove();
     container = null;
+    vi.unstubAllGlobals();
   });
 
   it('shows a retryable error instead of the empty-collection state when loading fails', async () => {
@@ -372,6 +374,41 @@ describe('Collection page', () => {
     await act(async () => { saved.resolve({ ...first.releases[0], rating: 0 }); await saved.promise; });
     expect(getCollection).toHaveBeenCalledTimes(2);
     expect(rendered.textContent).toContain('Another copy');
+  });
+
+  it('keeps multiline table notes editable on failure and retries them only once', async () => {
+    const row = createCollectionResponse('First pressing', 1, 'EUR');
+    row.releases[0].notes_text = 'Kept';
+    getCollection.mockResolvedValue(row);
+    getPreference.mockImplementation(async key => ({ value: key === 'collection_view_mode' ? 'table' : null }));
+    const saved = createDeferred<CollectionRelease>();
+    updateRelease.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(saved.promise);
+    const rendered = await renderCollection();
+    const notes = rendered.querySelector('textarea')!;
+    const draft = 'Keep\ninner sleeve';
+    await act(async () => { notes.focus(); notes.blur(); });
+    expect(updateRelease).not.toHaveBeenCalled();
+    await act(async () => {
+      notes.focus();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(notes, draft);
+      notes.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { notes.blur(); });
+    expect(updateRelease).toHaveBeenCalledWith(1, { notes: draft });
+    expect(notes.value).toBe(draft);
+    expect(notes.getAttribute('aria-invalid')).toBe('true');
+    const retry = rendered.querySelector<HTMLButtonElement>('td button[type="button"]:not([aria-label])')!;
+    expect(retry.textContent).toBe('app.errorRetry');
+    await act(async () => { notes.focus(); notes.blur(); retry.click(); });
+    expect(notes.readOnly).toBe(true);
+    expect(updateRelease).toHaveBeenCalledTimes(2);
+    expect(updateRelease).toHaveBeenLastCalledWith(1, { notes: draft });
+    await act(async () => { saved.resolve({ ...row.releases[0], notes_text: draft }); await saved.promise; });
+    expect(notes.value).toBe(draft);
+    expect(notes.readOnly).toBe(false);
+    expect(rendered.textContent).not.toContain('release.notesRetry');
+    await act(async () => { notes.focus(); notes.blur(); });
+    expect(updateRelease).toHaveBeenCalledTimes(2);
   });
 
   it('restores a rejected rating without loading remote detail or losing another edit', async () => {

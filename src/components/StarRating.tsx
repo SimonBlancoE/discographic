@@ -4,7 +4,7 @@ import Icon from './Icon';
 
 type RatingProps = {
   value?: number;
-  onChange?: (value: number) => void | Promise<void>;
+  onChange?: (value: number) => void | Promise<unknown>;
   readonly?: boolean;
   compact?: boolean;
   label?: string;

@@ -207,6 +207,8 @@ export type UpdateReleasePatch = {
   folder_id?: number;
 };
 
+export type CollectionEditHandler = (release: CollectionRelease, patch: UpdateReleasePatch) => Promise<boolean>;
+
 export type SavedCollectionViewDraft = Omit<CollectionSavedView, 'id'> & {
   id: string;
 };

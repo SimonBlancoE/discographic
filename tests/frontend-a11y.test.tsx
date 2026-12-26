@@ -104,7 +104,7 @@ describe('CollectionTable sort semantics', () => {
           sortBy="year"
           sortOrder="desc"
           onSort={() => {}}
-          onUpdate={() => {}}
+          onUpdate={async () => true}
           visibleColumns={['cover', 'artist', 'title', 'year']}
         />
       </MemoryRouter>,
@@ -126,7 +126,7 @@ describe('CollectionTable sort semantics', () => {
           sortBy="artist"
           sortOrder="asc"
           onSort={() => {}}
-          onUpdate={() => {}}
+          onUpdate={async () => true}
           visibleColumns={['artist', 'title']}
         />
       </MemoryRouter>,

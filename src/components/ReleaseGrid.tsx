@@ -5,7 +5,7 @@ import type { CollectionRelease } from '../../shared/contracts/release.js';
 import type { Currency } from '../../shared/currency.js';
 import { formatCompactNumber, formatCurrency, joinNames } from '../lib/format';
 import { useI18n } from '../lib/I18nContext';
-import type { UpdateReleasePatch } from '../lib/types';
+import type { CollectionEditHandler } from '../lib/types';
 import ConditionBadge from './ConditionBadge';
 import CoverImage from './CoverImage';
 import StarRating from './StarRating';
@@ -13,7 +13,7 @@ import StarRating from './StarRating';
 type GridProps = {
   releases: CollectionRelease[];
   currency: Currency;
-  onUpdate: (release: CollectionRelease, patch: UpdateReleasePatch) => Promise<void>;
+  onUpdate: CollectionEditHandler;
 };
 
 const ReleaseCard = memo(function ReleaseCard({ release, currency, onUpdate }: Omit<GridProps, 'releases'> & { release: CollectionRelease }) {

@@ -355,7 +355,7 @@ function Collection() {
       if (activeRequest.current !== previousRequest || loading ||
           (patch.rating !== undefined && (filters.rating || sortBy === 'rating'))) {
         setReloadKey(key => key + 1);
-        return;
+        return true;
       }
       setPayload(current => ({
         ...current,
@@ -365,10 +365,11 @@ function Collection() {
           ...(patch.notes !== undefined ? { notes: updated.notes, notes_text: updated.notes_text } : {}),
         }),
       }));
+      return true;
     } catch (error) {
-      // The control retains its last confirmed value. Never request remote
-      // detail or Marketplace prices to roll back a one-field edit.
+      // A retry keeps the notes draft without fetching remote detail or prices.
       toast.error(t('collection.saveError', { error: getErrorMessage(error, t('client.networkError')) }));
+      return false;
     }
   }, [filters.rating, sortBy, loading, t, toast]);
 
@@ -563,7 +564,7 @@ function Collection() {
                   maxLength={48}
                   className="field-input min-w-0"
                 />
-                <button type="button" onClick={handleSaveCurrentView} className="primary-button">
+                <button type="button" onClick={handleSaveCurrentView} className="primary-button shrink-0">
                   {t('collection.saveSavedView')}
                 </button>
               </div>
