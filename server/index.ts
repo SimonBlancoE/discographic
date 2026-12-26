@@ -91,7 +91,7 @@ if (existsSync(distDir)) {
 
 app.use(errorHandler);
 
-const server = app.listen(port, () => {
+const server = app.listen({ port, host: process.env.DISCOGRAPHIC_HOST }, () => {
   console.log(`Discographic listening on http://localhost:${port}`);
 });
 installGracefulShutdown({ server, db });

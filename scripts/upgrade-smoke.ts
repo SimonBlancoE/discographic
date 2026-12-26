@@ -34,6 +34,7 @@ type ManagedProcess = {
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 const distStartPath = join(projectRoot, 'dist', 'server', 'start.js');
+const offlineFixture = new URL('../tests/fixtures/offline.ts', import.meta.url);
 const legacyPassword = 'legacy12345';
 const legacyUsername = 'legacy-admin';
 const skipDocker = process.env.DISCOGRAPHIC_UPGRADE_SMOKE_SKIP_DOCKER === 'true';
@@ -432,6 +433,13 @@ function verifyPostUpgradeDbState(fixture: LegacyFixture): void {
   let pendingRow: { estimated_value: number | null; marketplace_status: string } | undefined;
 
   try {
+    assert(db.pragma('quick_check', { simple: true }) === 'ok', 'SQLite integrity check failed');
+    assert(!db.prepare('PRAGMA foreign_key_check').get(), 'Foreign key violation after upgrade');
+    const copy = db.prepare('SELECT rating, notes, tracklist, listing_status, last_seen_sync_id FROM releases WHERE instance_id = 1001').get() as Record<string, unknown>;
+    assert(copy?.rating === 5 && copy.listing_status === 'For Sale' && copy.last_seen_sync_id === 42,
+      'Expected the original rating, listing and sync markers to survive upgrade');
+    assert(String(copy.notes).includes('Legacy note survives') && String(copy.tracklist).includes('Wildlife Analysis'),
+      'Expected the original notes and track list to survive upgrade');
     pendingRow = db
       .prepare<[number], { estimated_value: number | null; marketplace_status: string }>(`
         SELECT estimated_value, marketplace_status
@@ -511,8 +519,13 @@ async function assertLegacyAppBehavior(baseUrl: string, cachedCoverPath: string,
   assert(releaseTitles.has('Music Has the Right to Children'), `${label}: expected collection to include cached-cover release`);
   assert(releaseTitles.has('Selected Ambient Works 85-92'), `${label}: expected collection to include pending release`);
 
+  const search = getJsonRecord((await request(baseUrl,
+    '/api/collection?search=children+Boards+warp&rating=5&artist=Boards+of+Canada', session)).json, label);
+  assert(Array.isArray(search.releases) && search.releases.length === 1 && search.releases[0].instance_id === 1001,
+    `${label}: expected the migrated copy to be searchable before another sync`);
   const stats = getJsonRecord((await request(baseUrl, '/api/stats', session)).json, `${label} stats`);
   const totals = getJsonRecord(stats.totals, `${label} stats totals`);
+  assert(JSON.stringify(stats.ratings) === '[1,0,0,0,0,1]', `${label}: expected original rating distribution`);
   assert(totals.total_records === 2, `${label}: expected dashboard totals.total_records=2`);
   assert(totals.priced_records === 1, `${label}: expected dashboard totals.priced_records=1`);
   assert(totals.value_pending_records === 1, `${label}: expected dashboard totals.value_pending_records=1`);
@@ -537,9 +550,10 @@ async function runCompiledStartSmoke(): Promise<void> {
   await retryPortBindRace(() => withLegacyFixture(async (fixture) => {
     const port = await getAvailablePort();
     const baseUrl = `http://127.0.0.1:${port}`;
-    const runtime = startManagedProcess('node', [distStartPath], {
+    const runtime = startManagedProcess('node', ['--import', offlineFixture.href, distStartPath], {
       ...process.env,
       PORT: String(port),
+      DISCOGRAPHIC_HOST: '127.0.0.1',
       SESSION_SECRET: 'discographic-upgrade-smoke',
       COOKIE_SECURE: 'false',
       DISCOGRAPHIC_DATA_DIR: fixture.dataDir,
@@ -589,6 +603,10 @@ async function runDockerSmoke(): Promise<void> {
           'SESSION_SECRET=discographic-upgrade-smoke',
           '--env',
           'COOKIE_SECURE=false',
+          '--env',
+          'NODE_OPTIONS=--import=file:///app/offline.ts',
+          '--volume',
+          `${fileURLToPath(offlineFixture)}:/app/offline.ts:ro`,
           '--volume',
           `${resolve(fixture.dataDir)}:/app/data`,
           imageTag,

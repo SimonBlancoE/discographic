@@ -138,7 +138,7 @@ export async function ensureCachedCover({
   scope.assertCurrent();
   const variantConfig = COVER_VARIANTS[variant];
   const cachePath = getCachePath(userId, release.id, variant);
-  if (!release.cover_url || !isAllowedRemoteImageUrl(release.cover_url)) {
+  if (!release.cover_url) {
     throw new Error(t ? t('backend.media.coverUnavailable') : 'Cover image is not available');
   }
 
@@ -176,6 +176,11 @@ export async function ensureCachedCover({
     }
     scope.assertCurrent();
     if (!source) {
+      // Keep locally cached covers from legacy installations usable offline.
+      // Only a new upstream request requires a currently supported Discogs host.
+      if (!isAllowedRemoteImageUrl(url)) {
+        throw new Error(t ? t('backend.media.coverUnavailable') : 'Cover image is not available');
+      }
       try {
         source = (await fetchRemoteImage(url, { signal: scope.signal })).buffer;
       } catch {
