@@ -46,12 +46,15 @@ _Avoid_: migration helper, startup SQL
 
 ## Relationships
 
-- A **Discogs sync run** updates one user's **Local collection**.
+- A **Discogs sync run** updates one user's **Local collection**. Validate the entire instance set before reconciling additions, edits and removals in one transaction. Pending imports and edits accepted during the download take precedence over a stale page.
+- A completed snapshot counts all validated copies. An unchanged copy keeps its previous `last_seen_sync_id` and `synced_at`. Only the validated instance set establishes which copies are absent. Consult `sync_log` for the latest run.
+- A copy is identified by user and Discogs instance. Multiple copies of a release keep independent ratings, notes and folders. **Marketplace enrichment** and community data can share a Discogs release lookup across those copies.
 - A **Discogs sync run** owns **Marketplace enrichment**, but full collection sync does not automatically start marketplace enrichment.
 - User-facing copy should describe **Marketplace enrichment** as reviewing or updating prices; "enrichment" is implementation language, not primary interface wording.
 - A **Discogs sync run** may perform **Thumbnail warmup** after the collection page download completes.
 - A **Discogs sync run** uses **Sync adapters** supplied at module creation time rather than importing production singletons directly.
 - The **Discogs sync run** module returns result objects for expected start/stop conflicts and dependency failures; unexpected background failures are reflected in status.
+- Collection, wall, catalog and export use the same local filters. Rating `0` means unrated. A search term of the form `#123` identifies the Discogs release. List pagination uses a final local ID tie-breaker. Clients keeping filter options can request `facets=0` on later pages and `compact=1` for the wall.
 - A **Release shape** includes export serialization because exports are another representation of **Local collection** release data.
 - A **Release shape** receives already-converted price values for normal app views; export serialization receives a currency conversion adapter because export rows contain converted price columns.
 - A **Release shape** should be introduced contract-first: define and test the shared release representation functions before rewiring routes.
@@ -67,6 +70,7 @@ _Avoid_: migration helper, startup SQL
 - An **Import workflow** returns result objects for expected user-facing failures such as invalid files, missing columns, expired previews, and no-change previews.
 - A **Radar update run** is the primary Radar action and refreshes the Wantlist; it does not perform **Marketplace enrichment** or review prices.
 - A **Radar update run** preserves local Radar decisions while updating external Wantlist facts. Target price and minimum condition are local preferences and do not produce automatic buying-opportunity classifications.
+- The Wantlist UI sends `page` and `limit` to `GET /api/radar`. The unpaged call retains its full response. Summary counts cover the account, while the page total follows the search and selected filter. A local note edit can preserve the original target price without converting it twice.
 - Radar file import is a fallback workflow, not a competing primary path; after applying imported rows, the interface should guide the user back toward updating Radar rather than launching a full Discogs refresh unexpectedly.
 - Radar's main list is for scanning wanted releases and choosing what deserves attention; the Radar release detail is where local buying decisions are edited and saved with explicit feedback.
 - A Radar release detail is a navigable page for one wanted release, not a transient modal.
@@ -82,6 +86,7 @@ _Avoid_: migration helper, startup SQL
 - **Account state** is produced from authentication, Discogs account, and preference facts through explicit normalization before pages use it for capability decisions.
 - **Account state** keeps its type contract next to the normalization rules that produce it.
 - The **Database schema lifecycle** owns base table creation, legacy table migrations, incremental column migrations, index creation, and startup data cleanup.
+- The **Database schema lifecycle** backfills `releases.search_text` from the artist, title, labels and catalog numbers before the first search. Older writers invalidate changed text through a plain SQLite trigger. The read fallback and next startup handle missing text.
 - The **Database schema lifecycle** exposes one startup entry point that receives an open SQLite database adapter and optional cleanup hooks.
 - The **Database schema lifecycle** returns a migration report for tests and optional logging; production may ignore the report.
 

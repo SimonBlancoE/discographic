@@ -9,8 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Release candidate 0.5.0-rc.1** · [Backup, upgrade and rollback](README.md#updating)
+
+### Added
+
+- **Collection and wall.** Case- and accent-insensitive search across multiple words, labels, catalog numbers or a release `#ID`. Filter by exact artist and stars, including unrated copies. Printing and exports use the same filters.
+- **Browsing.** Choose 20, 50 or 100 items per page, jump directly to a page and keep a stable order. Links carry filters, sort order and page. Returning from a detail page restores the scroll position.
+- **Ratings and statistics.** Set or clear stars from the grid, table or detail page. The dashboard shows the distribution and averages rated copies. Summary cards and charts open the matching records.
+- **Wantlist.** Search artists, titles and local notes, filter with counts, sort and page on the server. Open one or more matching copies. Editing a note alone preserves the target price.
+- **First use and mobile.** Direct route from Settings to sync, guidance for empty collections, recent covers and compact controls. A failed note save keeps the draft for retry.
+
+### Performance and upgrades
+
+- **SQLite.** The first startup prepares searchable text and additional indexes. Allow free disk space. Later starts keep history IDs and skip rebuilding current tables. The first Discogs connection preserves inherited records. The interface warns before replacing a connection and resetting local data.
+- **Sync.** Only a complete, validated download can remove copies. Unchanged copies skip rewrites and edits accepted during a download take precedence. Price and community lookups are grouped by release. All accounts share the server’s request budget and pauses requested by Discogs.
+- **Covers and catalog.** Reuse in-flight downloads and cached thumbnails. Posters render one tile at a time, support cancellation and include placeholders. Catalogs of more than 100 copies start with artwork off and wait for an explicit print command.
+- **Tests.** [Synthetic collection and simulated API](CONTRIBUTING.md#large-collection-check) covering 12,037 copies and 2,603 wanted releases. Upgrade checks from 0.2.2 using the compiled server and Docker.
+
 ### Security
 
+- Updated React Router, Vite and transitive dependencies including `es-toolkit`, `parse5` and `semver`.
 - Updated dependencies with known security advisories (Express and its `proxy-addr`, `body-parser` and `qs` dependencies; Multer; Sharp/libvips; Vite, Vitest, jsdom/undici, esbuild and source-map-js for development). `pnpm audit` reports no known vulnerabilities.
 
 ### Fixed
@@ -22,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Interface accessibility** — visible keyboard focus on fields and selects; AA contrast for secondary text, the skip link and empty stars; `aria-sort` on the sorted column; star rating exposed as a labelled group with pressed state; per-page tab title and a single `h1`; touch targets of at least 24×24 px.
 - **Forms** — login, setup and password forms give password managers `autocomplete`/`required` hints; the new-user placeholder is no longer Spanish in the English interface.
 - **Mobile** — Radar metrics use two or three columns on small screens and the users table scrolls horizontally instead of being clipped.
-- **Document** — a real SVG favicon instead of an empty file, `theme-color` and description; fonts load from `index.html` with `preconnect` instead of a render-blocking CSS `@import`.
+- **Document.** SVG favicon, `theme-color` and description. Outfit and Space Grotesk ship with their licenses and load locally even when font services are offline.
 - **Offline Docker start** — the image starts Node directly instead of `pnpm run start`; it no longer downloads pnpm through corepack on every boot, so the container works without internet access.
 - **Graceful shutdown** — the server handles SIGTERM/SIGINT: it stops accepting connections, finishes in-flight requests and closes SQLite before exiting, instead of waiting for Docker to kill it after 10 seconds.
 - **Consistent HTTP responses** — unknown API routes return a JSON 404 instead of the application page; malformed JSON returns 400 and an oversized body or upload returns 413, with translated messages instead of internal 500 errors.

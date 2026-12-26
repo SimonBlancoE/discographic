@@ -33,6 +33,18 @@ Normalize and validate data at the first untrusted boundary, then keep the inter
 - Set `DISCOGRAPHIC_UPGRADE_SMOKE_SKIP_DOCKER=true` only when you need to force the non-Docker path even on a machine that has Docker.
 - The JavaScript scan is expected to pass once the tracked source tree is TypeScript-only; treat any reported project-owned `.js`, `.jsx`, `.mjs`, or `.cjs` file as a regression.
 
+### Large collection check
+
+Run the following command from a Git checkout with Node 24 and the locked dependencies installed. The same test runs as part of the full suite.
+
+```bash
+DISCOGRAPHIC_MEASURE=1 pnpm exec vitest run tests/large-collection.test.ts --reporter=verbose --silent=false
+```
+
+[The fixture](tests/fixtures/largeCollection.ts) generates 12,037 copies and 2,603 wanted releases, including duplicate pressings and short final pages. The [test](tests/large-collection.test.ts) uses a temporary SQLite directory and a loopback Express server. It simulates Discogs and exchange rates, fails on unexpected upstream requests and checks two complete syncs, filtering, sorting, deep pages, covers, export, statistics, local decisions and database integrity. It requires no account.
+
+The optional timings include local HTTP and JSON transfer. The simulated upstream skips network latency and rate-limit waits. [Deadline and rate-limit tests](tests/discogs-deadlines.test.ts) exercise the production limiter with a controlled clock. Compare the same fixture and query order on the same host, including whether the filter cache is warm.
+
 ## Documentation
 
 - `README.md` is the canonical README. Mirror any content change in `README.es.md` within the same PR.

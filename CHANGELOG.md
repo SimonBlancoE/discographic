@@ -9,8 +9,26 @@ y este proyecto sigue [Versionado Semantico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+**Candidata 0.5.0-rc.1** · [Copia de seguridad, actualización y vuelta atrás](README.es.md#actualizar)
+
+### Añadido
+
+- **Colección y mosaico.** Búsqueda sin distinguir mayúsculas ni tildes por varias palabras, sello, número de catálogo o `#ID` de edición. Filtros por artista exacto y por estrellas, incluida la opción «Sin valorar». Los filtros se aplican también al catálogo y las exportaciones.
+- **Exploración.** Páginas de 20, 50 o 100 elementos, salto directo y orden estable. La URL conserva filtros, orden y página. Al volver de una ficha se recupera la posición.
+- **Valoraciones y estadísticas.** Pon o quita estrellas desde las portadas, la tabla o la ficha. El Dashboard muestra la distribución y calcula la media de las copias valoradas. Los indicadores y gráficos llevan a los discos correspondientes.
+- **Wantlist.** Búsqueda en artistas, títulos y notas locales, filtros con recuentos, ordenación y paginación en el servidor. Enlaces a una o varias copias propias. El precio objetivo se conserva al editar solo la nota.
+- **Primera sesión y móvil.** Acceso directo desde Ajustes a la sincronización, guía para colecciones vacías, portadas recientes y controles compactos. Las notas rechazadas conservan el borrador para reintentar.
+
+### Rendimiento y actualización
+
+- **SQLite.** La primera apertura prepara texto de búsqueda e índices adicionales. Requiere espacio libre. Los arranques posteriores conservan los identificadores del historial y evitan reconstruir tablas ya actualizadas. La primera conexión conserva la colección heredada. La interfaz avisa antes de sustituir una conexión y reiniciar los datos locales.
+- **Sincronización.** Solo una descarga completa y validada permite retirar copias. Se evitan reescrituras de copias idénticas y se respetan los cambios aceptados durante la descarga. Las consultas de precios y comunidad se agrupan por edición. Todas las cuentas comparten el límite del servidor y las pausas de Discogs.
+- **Portadas y catálogo.** Se reutilizan las descargas en curso y las miniaturas locales. El póster se genera una portada a la vez, se puede cancelar y muestra un vinilo cuando falta una imagen. Los catálogos de más de 100 copias se preparan sin portadas por defecto y esperan a que el usuario decida imprimir.
+- **Pruebas.** [Colección sintética y API simulada](CONTRIBUTING.md#large-collection-check) con 12.037 copias y 2603 deseos. Comprobación de la actualización desde 0.2.2 con el servidor compilado y con Docker.
+
 ### Seguridad
 
+- Actualizados React Router, Vite y dependencias transitivas, entre ellas `es-toolkit`, `parse5` y `semver`.
 - Actualizadas las dependencias con avisos de seguridad conocidos (Express y sus dependencias `proxy-addr`, `body-parser` y `qs`; Multer; Sharp/libvips; Vite, Vitest, jsdom/undici, esbuild y source-map-js en desarrollo). `pnpm audit` queda sin vulnerabilidades conocidas.
 
 ### Corregido
@@ -22,7 +40,7 @@ y este proyecto sigue [Versionado Semantico](https://semver.org/lang/es/).
 - **Accesibilidad de la interfaz** — foco de teclado visible en campos y selectores; contraste AA del texto secundario, del enlace de salto y de las estrellas vacías; `aria-sort` en la columna ordenada; valoración por estrellas como grupo etiquetado con estado pulsado; título de pestaña y un único `h1` por página; objetivos táctiles de al menos 24×24 px.
 - **Formularios** — inicio de sesión, alta y cambio de contraseña indican `autocomplete`/`required` a los gestores de contraseñas; el marcador de nuevo usuario ya no aparece en español en la interfaz inglesa.
 - **Móvil** — las métricas de Radar ocupan dos o tres columnas en pantallas pequeñas y la tabla de usuarios se desplaza horizontalmente en lugar de recortarse.
-- **Documento** — favicon SVG real en lugar de un archivo vacío, `theme-color` y descripción; las fuentes se cargan desde `index.html` con `preconnect` en lugar de un `@import` que bloqueaba el CSS.
+- **Documento.** Favicon SVG, `theme-color` y descripción. Outfit y Space Grotesk se sirven localmente, con sus licencias, también sin conexión a servicios de fuentes.
 - **Docker sin conexión** — la imagen arranca Node directamente en lugar de `pnpm run start`; ya no descarga pnpm mediante corepack en cada arranque, de modo que el contenedor funciona sin acceso a internet.
 - **Parada ordenada** — el servidor atiende SIGTERM/SIGINT: deja de aceptar conexiones, termina las peticiones en curso y cierra SQLite antes de salir, en lugar de esperar a que Docker lo mate a los 10 segundos.
 - **Respuestas HTTP coherentes** — las rutas de API desconocidas responden 404 en JSON en lugar de la página de la aplicación; un JSON mal formado devuelve 400 y un cuerpo o archivo demasiado grande devuelve 413, con mensajes traducidos en lugar de errores internos 500.
