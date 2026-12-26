@@ -48,7 +48,7 @@ function StarRating({ value = 0, onChange, readonly = false, compact = false, la
           </button>
         );
       })}
-      <button type="button" disabled={locked || !displayed} aria-label={t('collection.clearRating')}
+      <button type="button" data-export-ignore disabled={locked || !displayed} aria-label={t('collection.clearRating')}
         title={t('collection.clearRating')} onClick={() => change(0)}
         className={`inline-flex items-center justify-center rounded-md text-slate-400 hover:bg-white/5 hover:text-white ${size} ${!displayed && pending == null ? 'invisible' : ''}`}>
         <Icon name="x" size={compact ? 14 : 17} />

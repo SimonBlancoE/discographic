@@ -104,7 +104,8 @@ router.get('/tapete', async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     return res.send(result);
   } catch (error) {
-    if (scope.stopped) return;
+    if (res.destroyed) return;
+    if (scope.stopped) return res.status(409).json({ error: req.t('backend.media.cancelled') });
     console.log('[tapete] error:', errorMessage(error));
     return res.status(500).json({ error: req.t('backend.media.tapeteFailed', { error: errorMessage(error) }) });
   }

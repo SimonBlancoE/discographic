@@ -17,15 +17,36 @@ function buildProxyUrl(src: string): string {
   }
 }
 
+// Firefox exposes @font-face descriptors through getPropertyValue only.
+// Supply the local rules directly so html-to-image needn't read style.fontFamily.
+async function exportFonts() {
+  const { default: css } = await import('../fonts.css?raw');
+  const files = Array.from(css.matchAll(/url\((\/fonts\/[\w-]+\.woff2)\)/g), match => match[1]);
+  const embedded = await Promise.all(files.map(async file => {
+    const response = await fetch(file);
+    if (!response.ok) throw new Error('Font unavailable');
+    const blob = await response.blob();
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }));
+  return files.reduce((result, file, index) => result.replace(file, embedded[index]), css);
+}
+
 async function prepareClone(node: HTMLElement): Promise<{ clone: HTMLElement; cleanup: () => void }> {
   const wrapper = document.createElement('div');
   wrapper.style.position = 'fixed';
   wrapper.style.left = '-100000px';
   wrapper.style.top = '0';
+  wrapper.style.width = `${node.getBoundingClientRect().width}px`;
   wrapper.style.pointerEvents = 'none';
   wrapper.style.opacity = '0';
 
   const clone = node.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('[data-export-ignore]').forEach(element => element.remove());
   wrapper.appendChild(clone);
   document.body.appendChild(wrapper);
 
@@ -52,9 +73,9 @@ async function createBlob(node: HTMLElement, options: ExportOptions = {}): Promi
 
   try {
     const blob = await toBlob(prepared.clone, {
-      cacheBust: true,
+      fontEmbedCSS: await exportFonts().catch(() => ''),
       pixelRatio: 2,
-      backgroundColor: '#030712',
+      backgroundColor: '#0c0c0b',
       ...options
     });
 

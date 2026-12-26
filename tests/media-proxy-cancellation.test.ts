@@ -65,6 +65,24 @@ it.each(['fetch', 'body'] as const)('account reset aborts proxy %s promptly and 
   expect((await proxy()).status).toBe(200);
 });
 
+it('ends an in-flight poster response when the collection is reset', async () => {
+  db.prepare(`INSERT INTO releases (user_id, release_id, instance_id, title, artist, cover_url)
+    VALUES (?, 11, 12, 'Test', 'Test', 'https://i.discogs.com/fixture.jpg')`).run(userId);
+  remote = () => new Promise(() => {});
+  const controller = new AbortController();
+  const request = realFetch(baseUrl + '/tapete?layout=poster&maxSize=1000', { signal: controller.signal });
+  let response: Response | undefined;
+  void request.then(result => { response = result; }, () => {});
+  try {
+    await vi.waitFor(() => expect(entered).toBe(true));
+    clearUserCollectionData(userId);
+    await vi.waitFor(() => expect(response?.status).toBe(409));
+    expect((await response!.json()).error).toBe(translate('en', 'backend.media.cancelled'));
+  } finally {
+    controller.abort();
+  }
+});
+
 it('rejects disallowed proxy URLs without contacting upstream', async () => {
   expect((await proxy('https://example.com/fixture.jpg')).status).toBe(400); expect(entered).toBe(false);
 });
