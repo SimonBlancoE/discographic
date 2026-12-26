@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { parseStoredNotes, replaceNoteText } from './notes.js';
-import { withCollectionWriter } from './collectionWriters.js';
+import { recordAcceptedWrite, withCollectionWriter } from './collectionWriters.js';
 import type { UserJobScope } from './userJobs.js';
 
 type PendingEdit = {
@@ -69,6 +69,7 @@ export function acceptIndividualEdit(db: Database.Database, userId: number, inst
         .run(JSON.stringify(replaceNoteText(parseStoredNotes(release.notes), value, fieldId)), userId, instanceId);
     }
     if (pending) acknowledge(db, pending);
+    recordAcceptedWrite(userId, instanceId, fieldId, value);
   })();
 }
 
@@ -115,6 +116,7 @@ export async function sendPendingImportEdits(db: Database.Database, userId: numb
         else await discogs.updateField({ ...base, fieldId: edit.field_id, value: edit.value }, { signal: run.signal });
         run.assertCurrent();
         acknowledge(db, edit);
+        recordAcceptedWrite(userId, instanceId, edit.field_id, edit.value);
       } catch (error) {
         run.assertCurrent();
         const reason = error instanceof Error ? error.message : String(error);

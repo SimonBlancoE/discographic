@@ -64,7 +64,7 @@ describe('Database schema lifecycle', () => {
     expect(() => queueImportEdit(db, 999, 20, 10, 0, 5)).toThrow(/FOREIGN KEY/);
     expect(() => queueImportEdit(db, 1, 20, 10, -1, 'bad')).toThrow(/CHECK/);
     expect(db.prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type = 'index'").all().map(index => index.name)).toEqual(expect.arrayContaining([
-      'idx_releases_user_marketplace_status', 'idx_releases_user_listing_price_eur', 'idx_releases_user_last_seen_sync', 'idx_releases_user_master', 'idx_releases_user_want', 'idx_sync_log_user_started', 'idx_radar_releases_user_status',
+      'idx_releases_browse', 'idx_releases_rating', 'idx_releases_user_marketplace_status', 'idx_releases_user_listing_price_eur', 'idx_releases_user_last_seen_sync', 'idx_releases_user_master', 'idx_releases_user_want', 'idx_sync_log_user_started', 'idx_radar_releases_user_status',
     ]));
     expect(db.pragma('foreign_key_check')).toEqual([]);
     expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
@@ -119,6 +119,21 @@ describe('Database schema lifecycle', () => {
     expect(db.prepare('SELECT local_note, local_priority, marketplace_status, source_status FROM radar_releases').get()).toEqual({ local_note: 'Keep', local_priority: 'normal', marketplace_status: 'pending', source_status: 'active' });
   });
 
+  it('backfills text on upgrade, including accents and catalogue numbers, and permits legacy writers', () => {
+    seedLegacy(true);
+    db.prepare('UPDATE releases SET title = ?, labels = ? WHERE id = 101')
+      .run('Été', '[{"name":"Árbol", "catno":"L-42"}]');
+    db.exec("UPDATE releases SET labels = 'bad json' WHERE id = 102");
+    runDatabaseSchemaLifecycle(db);
+    const search = () => db.prepare('SELECT COALESCE(search_text, catalog_text(artist, title, labels)) AS value FROM releases WHERE id = 101').get();
+    expect(search()).toEqual({ value: 'old artist ete arbol l-42' });
+    db.exec("UPDATE releases SET title = 'Noche' WHERE id = 101");
+    expect(search()).toEqual({ value: 'old artist noche arbol l-42' });
+    runDatabaseSchemaLifecycle(db);
+    expect(search()).toEqual({ value: 'old artist noche arbol l-42' });
+    expect(db.prepare('SELECT labels FROM releases WHERE id = 102').get()).toEqual({ labels: 'bad json' });
+  });
+
   it('runs the optional cleanup hook after every schema stage and returns its result', () => {
     seedLegacy();
     const report = runDatabaseSchemaLifecycle(db, { cleanupStoredNotes: openDb => {
@@ -128,7 +143,7 @@ describe('Database schema lifecycle', () => {
       return cleanupStoredNotes(openDb);
     } });
     expect(report.cleanedNoteRows).toBe(1);
-    expect(report.completedStages).toEqual(['base-tables', 'releases', 'sync-log', 'settings', 'user-role', 'auth-epoch', 'listing-columns', 'last-seen-sync', 'marketplace', 'community', 'collection-value', 'radar', 'pending-import-edits', 'indexes', 'collection-facet-revision', 'notes-cleanup']);
+    expect(report.completedStages).toEqual(['base-tables', 'releases', 'sync-log', 'settings', 'user-role', 'auth-epoch', 'listing-columns', 'last-seen-sync', 'marketplace', 'community', 'collection-value', 'radar', 'pending-import-edits', 'catalog-search', 'indexes', 'collection-facet-revision', 'notes-cleanup']);
     expect(pendingImportCounts(db, 7).pending).toBe(1);
   });
 

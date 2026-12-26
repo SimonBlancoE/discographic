@@ -1,6 +1,10 @@
-// @ts-nocheck
-import { describe, expect, it } from 'vitest';
-import { DEFAULT_CURRENCY, convertAmountWithRates, normalizeCurrency } from '../server/services/exchangeRates.js';
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_CURRENCY, convertReleasePrices, convertAmountWithRates, normalizeCurrency } from '../server/services/exchangeRates.js';
+
+const getRate = vi.hoisted(() => vi.fn(async (currency: string) => ({
+  rates: new Map([['2026-10-01', currency === 'USD' ? 1.1 : 0.85]]),
+})));
+vi.mock('ecb-exchange-rates-ts', () => ({ EcbClient: class { getRate = getRate; } }));
 
 const rates = { EUR: 1, USD: 1.1, GBP: 0.85 };
 
@@ -59,46 +63,37 @@ describe('exchange rate helpers', () => {
 });
 
 describe('convertReleasePrices', () => {
-  // We test the pure conversion logic without hitting ECB by importing convertAmountWithRates
-  // and replicating convertReleasePrices logic inline (since the real function is async and calls ECB)
+  it('does not contact the ECB when displaying EUR prices in EUR', async () => {
+    await convertReleasePrices({ estimated_value: 10, listing_price_eur: 20 }, 'EUR');
+    expect(getRate).not.toHaveBeenCalled();
+  });
 
-  function convertReleasePricesSync(release, targetCurrency, ratesMap) {
-    return {
-      ...release,
-      estimated_value: convertAmountWithRates(release.estimated_value, DEFAULT_CURRENCY, targetCurrency, ratesMap),
-      listing_price: release.listing_price_eur == null
-        ? null
-        : convertAmountWithRates(release.listing_price_eur, DEFAULT_CURRENCY, targetCurrency, ratesMap),
-      display_currency: targetCurrency
-    };
-  }
-
-  it('converts estimated_value and listing_price to target currency', () => {
+  it('converts estimated_value and listing_price to target currency', async () => {
     const release = { estimated_value: 10, listing_price_eur: 20, title: 'Test' };
-    const result = convertReleasePricesSync(release, 'USD', rates);
+    const result = await convertReleasePrices(release, 'USD');
     expect(result.estimated_value).toBeCloseTo(11);
     expect(result.listing_price).toBeCloseTo(22);
     expect(result.display_currency).toBe('USD');
     expect(result.title).toBe('Test');
   });
 
-  it('returns null listing_price when listing_price_eur is null', () => {
+  it('returns null listing_price when listing_price_eur is null', async () => {
     const release = { estimated_value: 10, listing_price_eur: null };
-    const result = convertReleasePricesSync(release, 'USD', rates);
+    const result = await convertReleasePrices(release, 'USD');
     expect(result.estimated_value).toBeCloseTo(11);
     expect(result.listing_price).toBeNull();
   });
 
-  it('returns null estimated_value when it is null', () => {
+  it('returns null estimated_value when it is null', async () => {
     const release = { estimated_value: null, listing_price_eur: 5 };
-    const result = convertReleasePricesSync(release, 'GBP', rates);
+    const result = await convertReleasePrices(release, 'GBP');
     expect(result.estimated_value).toBeNull();
     expect(result.listing_price).toBeCloseTo(4.25);
   });
 
-  it('preserves values when target is EUR', () => {
+  it('preserves values when target is EUR', async () => {
     const release = { estimated_value: 10, listing_price_eur: 20 };
-    const result = convertReleasePricesSync(release, 'EUR', rates);
+    const result = await convertReleasePrices(release, 'EUR');
     expect(result.estimated_value).toBe(10);
     expect(result.listing_price).toBe(20);
   });

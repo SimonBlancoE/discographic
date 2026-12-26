@@ -1,3 +1,4 @@
+import { acceptIndividualEdit } from '../server/services/pendingImportEdits.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -99,6 +100,8 @@ afterAll(async () => {
 
 describe('production collection snapshot reconciliation', () => {
   it.each([
+    ['rating out of range', [collection([{ ...release(1000), rating: 6 }])]],
+    ['fractional rating', [collection([{ ...release(1000), rating: 1.5 }])]],
     ['non-text artist name', [collection([{ ...release(1000), basic_information: { id: 101, artists: [{ name: 123 }] } }])]],
     ['non-array genres', [collection([{ ...release(1000), basic_information: { id: 101, genres: { injected: true } } }])]],
     ['empty pagination', [{ pagination: {}, releases: [] }]],
@@ -158,6 +161,39 @@ describe('production collection snapshot reconciliation', () => {
     ]);
     expect(rows(otherUserId)).toEqual(otherBefore);
     expect(log()).toMatchObject({ status: 'completed', records_synced: 2 });
+  });
+
+  it('does not rewrite unchanged copies on repeated snapshots', async () => {
+    collectionPages = [collection([release(1000), release(2000)])];
+    await start(); await terminal();
+    db.exec(`CREATE TEMP TABLE writes (id INTEGER);
+      CREATE TEMP TRIGGER count_writes AFTER UPDATE ON releases BEGIN INSERT INTO writes VALUES (NEW.id); END;`);
+    try {
+      await start(); await terminal();
+      expect(db.prepare('SELECT id FROM writes').all()).toEqual([]);
+      collectionPages = [collection([{ ...release(1000), rating: 5 }, release(2000)])];
+      await start(); await terminal();
+      expect(db.prepare('SELECT id FROM writes').all()).toHaveLength(1);
+      expect(rows(userId)[0]).toMatchObject({ rating: 5 });
+    } finally { db.exec('DROP TRIGGER count_writes; DROP TABLE writes'); }
+  });
+
+  it('keeps accepted edits made while later pages are in flight, then accepts a fresh snapshot', async () => {
+    let finish!: (value: unknown) => void;
+    const held = new Promise<unknown>(resolve => { finish = resolve; });
+    collectionResponse = async page => page === 1 ? collection(fullPage, 1, 101) : held;
+    await start();
+    await vi.waitFor(async () => expect((await state()).current).toBe(100));
+    acceptIndividualEdit(db, userId, 1000, 0, null, 4);
+    acceptIndividualEdit(db, userId, 1000, 3, null, 'New note');
+    finish(collection([release(2000)], 2, 101));
+    await terminal();
+    expect(rows(userId)[0]).toMatchObject({ rating: 4, notes: expect.stringContaining('New note') });
+    expect(rows(userId)[0]).toMatchObject({ notes: expect.stringContaining('Remote note') });
+    collectionResponse = undefined;
+    collectionPages = [collection([release(1000)])];
+    await start(); await terminal();
+    expect(rows(userId)[0]).toMatchObject({ rating: 1 });
   });
 
   it.each(['complete', 'truncated'] as const)('buffers all rows while page two is pending and handles its %s result', async outcome => {

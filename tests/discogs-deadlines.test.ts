@@ -87,6 +87,36 @@ describe('Discogs application deadlines', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('shares Retry-After across clients and does not shorten a cooldown greater than one minute', async () => {
+    const waitTurn = createDiscogsRateLimiter();
+    const first = createDiscogsClient({ ...account, waitTurn });
+    const second = createDiscogsClient({ ...account, waitTurn });
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '75' } }))
+      .mockImplementation(async () => json());
+    const a = first.getRelease(12);
+    await vi.advanceTimersByTimeAsync(1);
+    const b = second.getRelease(13);
+    await vi.advanceTimersByTimeAsync(74_998);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(Promise.all([a, b])).resolves.toEqual([{ ok: true }, { ok: true }]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('honours an exhausted Discogs budget even on a successful response', async () => {
+    const discogs = createDiscogsClient({ ...account, waitTurn: createDiscogsRateLimiter() });
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({}, { headers: { 'X-Discogs-Ratelimit-Remaining': '0' } }))
+      .mockResolvedValueOnce(json());
+    await discogs.getRelease(12);
+    const b = discogs.getRelease(13);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(b).resolves.toEqual({ ok: true });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('cancels backoff promptly without another attempt', async () => {
     vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 429, headers: { 'Retry-After': '60' } }));
     const caller = new AbortController();

@@ -1,8 +1,9 @@
+import { paginate } from '../services/pagination.js';
 import type { ReleaseRow } from '../db.js';
 import { errorMessage } from '../services/errors.js';
 import express, { type Request } from 'express';
 import { record } from '../discogsPagination.js';
-import { withCollectionWriter } from '../services/collectionWriters.js';
+import { recordAcceptedWrite, withCollectionWriter } from '../services/collectionWriters.js';
 import { acceptIndividualEdit, pendingRevision } from '../services/pendingImportEdits.js';
 import { createUserJobScope } from '../services/userJobs.js';
 import db, { getCollectionFieldMap, getCollectionFolders, getSettingForUser, hasStoredCollectionFieldMap, hydrateRelease, parseJson, setCollectionFieldMap, setCollectionFolders, stringifyJson } from '../db.js';
@@ -20,14 +21,14 @@ import { getNoteFieldText, parseStoredNotes } from '../services/notes.js';
 import { buildCommunityUpdate } from '../services/communityStats.js';
 import { getMasterVersionsForRelease } from '../services/masterVersions.js';
 import { getPriceSuggestions } from '../services/priceSuggestions.js';
-import { buildReleaseFilterWhere, getCollectionFilterOptions } from '../services/releaseFilters.js';
+import { collectionOrder, buildReleaseFilterWhere, getCollectionFilterOptions } from '../services/releaseFilters.js';
 
 const router = express.Router();
 
 // All handlers below run after requireAuth verifies userId and the current auth epoch.
 router.use(requireAuth);
 
-const BASE_FIELDS = `
+const LIST_FIELDS = `
   id,
   user_id,
   release_id,
@@ -50,9 +51,7 @@ const BASE_FIELDS = `
   listing_price,
   listing_currency,
   listing_price_eur,
-  tracklist,
   folder_id,
-  raw_json,
   master_id,
   community_have,
   community_want,
@@ -61,17 +60,13 @@ const BASE_FIELDS = `
   num_for_sale,
   synced_at
 `;
-
-function parsePositiveInt(value: unknown, fallback: number) {
-  const parsed = Number.parseInt(String(value ?? ''), 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
+const BASE_FIELDS = `${LIST_FIELDS}, tracklist, raw_json`;
 
 function getFilterOptions(userId: number) {
   const fieldMap = getCollectionFieldMap(userId);
   const options = getCollectionFilterOptions(db, userId, {
     folders: getCollectionFolders(userId),
-    mediaFieldId: fieldMap.mediaFieldId
+    mediaFieldId: fieldMap.mediaFieldId, notesFieldId: fieldMap.notesFieldId
   });
   const gradeOrder = (value: string) => {
     const index = fieldMap.mediaOptions.indexOf(value);
@@ -98,7 +93,8 @@ async function enrichReleaseIfNeeded(req: Request, release: ReleaseRow) {
 
   // Only fetch detail if we've never enriched this release before.
   // tracklist stays '[]' until we call /releases/:id for the first time.
-  const neverEnriched = !release.tracklist || release.tracklist === '[]';
+  const neverEnriched = (!release.tracklist || release.tracklist === '[]')
+    && !Array.isArray(record(parseJson<unknown>(release.raw_json, null))?.tracklist);
   if (!neverEnriched && release.community_have != null) {
     return convertHydratedRelease(req, release, normalizeReleaseDetail);
   }
@@ -115,7 +111,7 @@ async function enrichReleaseIfNeeded(req: Request, release: ReleaseRow) {
     if (!detail) throw new Error('Invalid Discogs release response');
     scope.assertCurrent();
     // Releases that already have a price only needed the community stats backfill.
-    const marketplace = neverEnriched || release.marketplace_status !== MARKETPLACE_STATUS.PRICED
+    const marketplace = release.marketplace_status !== MARKETPLACE_STATUS.PRICED
       ? await fetchMarketplaceValue(discogs, release.release_id, DEFAULT_CURRENCY)
       : { marketplaceStatus: release.marketplace_status, estimatedValue: release.estimated_value };
 
@@ -172,12 +168,8 @@ async function enrichReleaseIfNeeded(req: Request, release: ReleaseRow) {
 router.get('/', async (req, res) => {
   try {
     const userId = req.session.userId!;
-    const page = parsePositiveInt(req.query.page, 1);
-    const limit = Math.min(100, parsePositiveInt(req.query.limit, 25));
-    const offset = (page - 1) * limit;
-    const validSort = new Set(['artist', 'title', 'year', 'rating', 'date_added', 'estimated_value', 'listing_price_eur', 'community_want', 'community_have']);
-    const sortBy = typeof req.query.sortBy === 'string' && validSort.has(req.query.sortBy) ? req.query.sortBy : 'artist';
-    const sortOrder = String(req.query.sortOrder || 'asc').toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
+    const order = collectionOrder(req.query);
+    const displayCurrency = getDisplayCurrency(req);
     const { clause, params } = buildReleaseFilterWhere({
       userId,
       filters: req.query,
@@ -185,26 +177,25 @@ router.get('/', async (req, res) => {
     });
 
     const total = db.prepare<unknown[], { count: number }>(`SELECT COUNT(*) AS count FROM releases ${clause}`).get(...params)!.count;
+    const pagination = paginate(req.query, total);
+    const { page, limit } = pagination;
+    // Keep raw Discogs documents, track lists and other wide columns out of
+    // the sort. Copies with identical metadata always have a stable id order.
     const rawReleases = db.prepare<unknown[], ReleaseRow>(`
-      SELECT ${BASE_FIELDS}
-      FROM releases
-      ${clause}
-      ORDER BY ${sortBy} IS NULL, ${sortBy} ${sortOrder}, artist ASC, title ASC
-      LIMIT ? OFFSET ?
-    `).all(...params, limit, offset);
-    const releases = await Promise.all(rawReleases.map((release) => convertHydratedRelease(req, release)));
+      SELECT ${LIST_FIELDS}
+      FROM releases WHERE id IN (
+        SELECT id FROM releases ${clause}
+        ORDER BY ${order}
+        LIMIT ? OFFSET ?
+      )
+      ORDER BY ${order}
+    `).all(...params, limit, (page - 1) * limit);
+    const filters = req.query.facets === '0' ? undefined : getFilterOptions(userId);
+    const releases = await Promise.all(rawReleases.map(async release =>
+      normalizeCollectionRelease(await convertReleasePrices(hydrateRelease(release), displayCurrency))
+    ));
 
-    res.json({
-      releases,
-      displayCurrency: getDisplayCurrency(req),
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.max(1, Math.ceil(total / limit))
-      },
-      filters: getFilterOptions(userId)
-    });
+    res.json({ releases, displayCurrency, pagination, filters });
   } catch (error) {
     res.status(500).json({ error: errorMessage(error) });
   }
@@ -234,14 +225,24 @@ router.get('/random', async (req, res) => {
 
 router.get('/covers', (req, res) => {
   try {
-    const releases = db.prepare<unknown[], Pick<ReleaseRow, 'id' | 'release_id' | 'title' | 'artist' | 'year' | 'genres' | 'styles' | 'formats' | 'labels' | 'cover_url'>>(`
-      SELECT id, release_id, title, artist, year, genres, styles, formats, labels, cover_url
-      FROM releases
-      WHERE user_id = ?
-      ORDER BY date_added DESC, artist ASC, title ASC
-    `).all(req.session.userId!).map((release) => normalizeWallRelease(hydrateRelease(release)));
+    const userId = req.session.userId!;
+    const { clause, params } = buildReleaseFilterWhere({
+      userId, filters: req.query, mediaFieldId: getCollectionFieldMap(userId).mediaFieldId,
+    });
+    const compact = req.query.compact === '1';
+    // The virtualized wall needs a local image URL, not every raw Discogs URL
+    // and JSON list. Preserve the full contract for existing clients.
+    const fields = compact
+      ? "id, title, artist, CASE WHEN cover_url <> '' THEN '/api/media/cover/' || id || '?variant=wall' END AS cover_url"
+      : 'id, release_id, title, artist, year, genres, styles, formats, labels, cover_url';
+    const rows = db.prepare<unknown[], ReleaseRow>(`
+      SELECT ${fields} FROM releases ${clause}
+      ORDER BY date_added DESC, artist COLLATE NOCASE, title COLLATE NOCASE, id
+    `).all(...params);
+    const releases = compact ? rows : rows.map(row => normalizeWallRelease(hydrateRelease(row)));
+    const filters = req.query.facets === '0' ? undefined : getFilterOptions(userId);
 
-    return res.json({ releases, filters: getFilterOptions(req.session.userId!) });
+    return res.json({ releases, filters });
   } catch (error) {
     return res.status(500).json({ error: errorMessage(error) });
   }
@@ -364,12 +365,17 @@ router.put('/:id', async (req, res) => {
         .all(req.session.userId!, release.instance_id).map(row => [row.field_id, row.revision]));
       const revisionFor = (fieldId: number) => revisions.get(fieldId) ?? null;
       const stillCurrent = (fieldId: number) => pendingRevision(db, req.session.userId!, release.instance_id, fieldId) === revisionFor(fieldId);
-      const nextRating = body.rating !== undefined ? Number(body.rating) : release.rating;
+      const nextRating = body.rating === undefined ? release.rating
+        : typeof body.rating === 'number' || (typeof body.rating === 'string' && /^[0-5]$/.test(body.rating))
+          ? Number(body.rating) : null;
       if (body.rating !== undefined && !(nextRating != null && Number.isInteger(nextRating) && nextRating >= 0 && nextRating <= 5)) {
         return res.status(400).json({ error: req.t('backend.collection.invalidRating') });
       }
 
-      await ensureCollectionMetadata(req);
+      if (body.notes !== undefined || body.folder_id !== undefined ||
+          body.media_condition !== undefined || body.sleeve_condition !== undefined) {
+        await ensureCollectionMetadata(req);
+      }
       scope.assertCurrent();
       const fieldMap = getCollectionFieldMap(req.session.userId!);
       const conditionEdits = ([
@@ -434,6 +440,7 @@ router.put('/:id', async (req, res) => {
           scope.assertCurrent();
           db.prepare('UPDATE releases SET folder_id = ?, synced_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?')
             .run(targetFolderId, release.id, userId);
+          recordAcceptedWrite(userId, release.instance_id, 'folder', targetFolderId);
         }
       } catch (error) {
         // 502: Discogs rejected a write. The client reloads the release to show what was actually saved.

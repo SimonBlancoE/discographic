@@ -30,7 +30,7 @@ router.get('/proxy-image', async (req, res) => {
     const { contentType, buffer } = await fetchRemoteImage(target, { signal: scope.signal });
     scope.assertCurrent();
     res.setHeader('Content-Type', contentType);
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cache-Control', 'private, max-age=86400');
     return res.send(buffer);
   } catch {
     return res.status(502).json({ error: req.t('backend.media.remoteFetchFailed') });
@@ -53,6 +53,8 @@ router.get('/cover/:id', async (req, res) => {
     return res.status(404).json({ error: req.t('backend.media.releaseNotFound') });
   }
 
+  if (!release.cover_url) return res.status(404).json({ error: req.t('backend.media.coverUnavailable') });
+
   try {
     const cachePath = await ensureCachedCover({
       release,
@@ -61,7 +63,7 @@ router.get('/cover/:id', async (req, res) => {
       t: req.t
     });
 
-    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.setHeader('Cache-Control', 'private, no-cache');
     // The path is built from validated ids; allow a data directory below a hidden folder.
     return res.sendFile(cachePath, { dotfiles: 'allow' });
   } catch (error) {
@@ -84,21 +86,24 @@ router.get('/tapete', async (req, res) => {
     SELECT id, cover_url
     FROM releases
     ${clause}
-    ORDER BY date_added DESC, artist ASC, title ASC
+    ORDER BY date_added DESC, artist COLLATE NOCASE, title COLLATE NOCASE, id
   `).all(...params);
 
   if (!releases.length) {
     return res.status(404).json({ error: req.t('backend.media.noCovers') });
   }
 
+  const scope = createUserJobScope(userId);
+  res.once('close', scope.cancel);
   try {
-    const result = await generateTapeteImage({ releases, userId, maxSize });
+    const result = await generateTapeteImage({ releases, userId, maxSize, scope });
 
     res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Content-Disposition', `attachment; filename="discographic-mat-${new Date().toISOString().slice(0, 10)}.jpg"`);
     res.setHeader('Cache-Control', 'no-cache');
     return res.send(result);
   } catch (error) {
+    if (scope.stopped) return;
     console.log('[tapete] error:', errorMessage(error));
     return res.status(500).json({ error: req.t('backend.media.tapeteFailed', { error: errorMessage(error) }) });
   }

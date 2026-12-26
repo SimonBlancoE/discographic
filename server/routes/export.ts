@@ -7,7 +7,7 @@ import * as XLSX from 'xlsx';
 import db, { getCollectionFieldMap, hydrateRelease } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { DEFAULT_CURRENCY, convertAmountWithRates, getExchangeSnapshot, normalizeCurrency } from '../services/exchangeRates.js';
-import { buildReleaseFilterWhere } from '../services/releaseFilters.js';
+import { buildReleaseFilterWhere, collectionOrder } from '../services/releaseFilters.js';
 
 const router = express.Router();
 
@@ -64,13 +64,19 @@ router.get('/', async (req, res) => {
       filters: req.query,
       mediaFieldId: getCollectionFieldMap(req.session.userId!).mediaFieldId
     });
-    const rows = db.prepare<unknown[], ReleaseRow>(`SELECT * FROM releases ${clause} ORDER BY artist ASC, title ASC`).all(...params);
     const snapshot = await getExchangeSnapshot([currency]);
     // Notes round-trip through the import workflow, so the user's own text is exported verbatim.
     const editableKeys = new Set([req.t('export.notes')]);
-    const payload = rows
-      .map(row => hydrateRelease(row))
-      .map((release) => neutralizeRow(serializeRelease(release, req.t, currency, snapshot.rates), editableKeys));
+    const rows = db.prepare<unknown[], ReleaseRow>(`
+      SELECT id, user_id, release_id, instance_id, artist, title, year, genres, styles, formats, labels,
+             country, rating, notes, date_added, estimated_value, listing_status, listing_price_eur, tracklist
+      FROM releases ${clause} ORDER BY ${collectionOrder(req.query)}
+    `).iterate(...params);
+    const payload = Array.from(rows, row =>
+      neutralizeRow(serializeRelease(hydrateRelease(row), req.t, currency, snapshot.rates), editableKeys)
+    );
+
+    if (!payload.length) return res.status(404).json({ error: req.t('backend.collection.empty') });
 
     if (format === 'xlsx') {
       const sheet = XLSX.utils.json_to_sheet(payload);

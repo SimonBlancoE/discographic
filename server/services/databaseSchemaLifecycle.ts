@@ -1,3 +1,4 @@
+import { migrateCatalogSearch } from './catalogSearch.js';
 import type Database from 'better-sqlite3';
 import { cleanupStoredNotes } from './notes.js';
 import { migrateCommunityColumns, migrateMarketplaceStatus } from './dbMigrations.js';
@@ -207,6 +208,8 @@ export function runDatabaseSchemaLifecycle(
 
   function createIndexes() {
     db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_releases_browse ON releases(user_id, artist COLLATE NOCASE, title COLLATE NOCASE);
+      CREATE INDEX IF NOT EXISTS idx_releases_rating ON releases(user_id, COALESCE(rating, 0), artist COLLATE NOCASE, title COLLATE NOCASE);
       CREATE INDEX IF NOT EXISTS idx_releases_user_artist ON releases(user_id, artist);
       CREATE INDEX IF NOT EXISTS idx_releases_user_title ON releases(user_id, title);
       CREATE INDEX IF NOT EXISTS idx_releases_user_year ON releases(user_id, year);
@@ -281,6 +284,7 @@ export function runDatabaseSchemaLifecycle(
     stage('collection-value', () => migrateCollectionValueSnapshots(db));
     stage('radar', () => migrateRadarStorage(db));
     stage('pending-import-edits', () => migratePendingImportEdits(db));
+    stage('catalog-search', () => migrateCatalogSearch(db));
     stage('indexes', () => createIndexes());
     stage('collection-facet-revision', () => migrateCollectionFacetRevision(db));
     const cleanedNoteRows = (hooks.cleanupStoredNotes ?? cleanupStoredNotes)(db);

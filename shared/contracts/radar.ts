@@ -1,3 +1,4 @@
+import type { ReleasePagination } from './release.js';
 import { MARKETPLACE_STATUS, type MarketplaceStatus } from './marketplace.js';
 
 type UnknownRecord = Record<string, unknown>;
@@ -118,6 +119,8 @@ export type RadarSummary = {
 export type RadarResponse = {
   items: RadarRelease[];
   summary: RadarSummary;
+  // Absent for the original unpaged API and older import responses.
+  pagination?: ReleasePagination & { highPriority: number; inCollection: number };
 };
 
 export type RadarSyncResult = {
@@ -441,12 +444,21 @@ export function normalizeRadarSummary(summary: unknown = {}): RadarSummary {
 
 export function normalizeRadarResponse(payload: unknown = {}): RadarResponse {
   const source = asRecord(payload) ?? {};
+  const page = asRecord(source.pagination);
 
   return {
     items: asArray(source.items)
       .map((item) => normalizeRadarRelease(item))
       .filter(isValidRadarRelease),
     summary: normalizeRadarSummary(source.summary),
+    ...(page ? { pagination: {
+      page: Math.max(1, asCount(page.page)),
+      limit: Math.max(1, asCount(page.limit)),
+      totalPages: Math.max(1, asCount(page.totalPages)),
+      total: asCount(page.total),
+      highPriority: asCount(page.highPriority),
+      inCollection: asCount(page.inCollection),
+    } } : {}),
   };
 }
 

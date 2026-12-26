@@ -311,3 +311,17 @@ it('cover composition cannot start another old-account download after reset', as
     expect(existsSync(join(dataDir, 'covers', String(userId), '12-tapete.jpg'))).toBe(false);
   } finally { vi.stubGlobal('fetch', originalFetch); }
 });
+
+it.each(['enrich', 'community'])('looks up each edition once in %s without merging copies', async kind => {
+  seed();
+  db.prepare(`INSERT INTO releases (id,user_id,release_id,instance_id,title,artist,rating)
+    VALUES (12,?,101,1002,'Fixture','Fixture',5)`).run(userId);
+  client.getRelease.mockResolvedValue({ community: { have: 34, want: 17 }, tracklist: [] });
+  expect((await api(`sync/${kind}`, {})).status).toBe(200);
+  await until(() => db.prepare('SELECT count(*) FROM releases WHERE community_have = 34').pluck().get() === 2);
+  expect(client.getRelease).toHaveBeenCalledTimes(1);
+  expect(client.getMarketplaceStats).toHaveBeenCalledTimes(kind === 'enrich' ? 1 : 0);
+  expect(db.prepare('SELECT rating FROM releases ORDER BY id').pluck().all()).toEqual([1, 5]);
+  const status = await (await api(kind === 'community' ? 'sync/community' : 'sync/status', undefined, 'GET')).json();
+  expect(kind === 'community' ? status : status.enrichment).toMatchObject({ current: 2, total: 2 });
+});

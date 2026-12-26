@@ -116,7 +116,8 @@ describe('Preferences storage (settings table)', () => {
           format: 'Vinyl',
           label: '',
           folder: '',
-          condition: ''
+          condition: '',
+          rating: ''
         }
       }
     ]);
@@ -131,7 +132,8 @@ describe('Preferences storage (settings table)', () => {
           format: '',
           label: '',
           folder: '',
-          condition: ''
+          condition: '',
+          rating: ''
         }
       }
     ]);

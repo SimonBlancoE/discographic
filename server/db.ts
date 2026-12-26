@@ -224,8 +224,8 @@ export function migrateLegacyDataToUser(userId: number) {
   db.prepare('UPDATE settings SET user_id = ? WHERE user_id IS NULL').run(userId);
 }
 
-export function getRadarForUser(userId: number) {
-  return getRadarSnapshot(db, userId);
+export function getRadarForUser(userId: number, query?: Parameters<typeof getRadarSnapshot>[2]) {
+  return getRadarSnapshot(db, userId, query);
 }
 
 export function updateRadarReleaseForUser(userId: number, radarId: number, patch: Omit<Parameters<typeof updateRadarLocalDecision>[1], 'userId' | 'radarId'>) {

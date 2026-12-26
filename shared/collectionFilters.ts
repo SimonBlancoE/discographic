@@ -6,17 +6,9 @@ export const COLLECTION_FILTER_KEYS = Object.freeze([
   'format',
   'label',
   'folder',
-  'condition'
-]) as readonly [
-  'search',
-  'genre',
-  'style',
-  'decade',
-  'format',
-  'label',
-  'folder',
   'condition',
-];
+  'rating',
+] as const);
 
 /** Condition filter value that selects releases whose media condition has not been graded. */
 export const UNGRADED_CONDITION = '__ungraded__';
@@ -51,6 +43,7 @@ export function createCollectionFilters(source: CollectionFilterSource = null): 
     filters[key] = readFilterValue(source, key);
   }
 
+  if (!/^[0-5]$/.test(filters.rating)) filters.rating = '';
   return filters;
 }
 

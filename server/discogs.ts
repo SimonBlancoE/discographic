@@ -1,4 +1,4 @@
-import { createDiscogsRateLimiter, parseRetryAfter, type DiscogsRateLimiter } from './middleware/rateLimit.js';
+import { DISCOGS_USER_AGENT, createDiscogsRateLimiter, parseRetryAfter, type DiscogsRateLimiter } from './middleware/rateLimit.js';
 import { fetchCompleteWantlist } from './discogsWantlist.js';
 import { abortableDelay, deadlineSignal, responseBodyChunks, withAbort } from './requestCancellation.js';
 
@@ -68,7 +68,7 @@ export class DiscogsClient {
         let retryAfter: number | undefined;
         try {
           const headers = new Headers({
-            'User-Agent': 'Discographic/1.0',
+            'User-Agent': DISCOGS_USER_AGENT,
             Authorization: `Discogs token=${this.token}`,
             Accept: 'application/json',
           });
@@ -77,6 +77,7 @@ export class DiscogsClient {
             ...options, headers, signal: upstream.signal,
           }), upstream.signal);
           upstream.signal.throwIfAborted();
+          this.waitTurn.observe?.(response);
           if (response.status === 429) {
             retryAfter = parseRetryAfter(response);
             if (response.body) await withAbort(response.body.cancel(), upstream.signal);

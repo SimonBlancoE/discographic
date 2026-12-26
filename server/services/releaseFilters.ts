@@ -1,3 +1,4 @@
+import { catalogSearch } from './catalogSearch.js';
 import type Database from 'better-sqlite3';
 import { createCollectionFilters, UNGRADED_CONDITION } from '../../shared/collectionFilters.js';
 import type { CollectionFilterKey } from '../../shared/collectionFilters.js';
@@ -5,23 +6,38 @@ import type { CollectionFolder } from '../../shared/contracts/collectionFields.j
 import { parseJsonArray } from './jsonStorage.js';
 import { getCollectionFacetRevision } from './collectionFacetRevision.js';
 
-const LIKE_ESCAPE = "ESCAPE '\\'";
-
-function escapeLike(value: unknown): string {
-  return String(value).replace(/[\\%_]/g, (char) => `\\${char}`);
-}
-
-// JSON columns are written with JSON.stringify, so matching the serialized token keeps
-// "Rock" from also matching "Folk Rock" or "Rock & Roll".
-function jsonStringToken(value: string): string {
-  return `%${escapeLike(JSON.stringify(value))}%`;
-}
-
-function jsonNameToken(value: string): string {
-  return `%${escapeLike(`"name":${JSON.stringify(value)}`)}%`;
+// Match the exact facet value, including percent signs, quotes and underscores.
+// Older imports can contain string entries or pretty-printed JSON objects.
+function hasFacet(column: 'genres' | 'styles' | 'formats' | 'labels') {
+  return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${column}) THEN ${column} ELSE '[]' END)
+    WHERE CASE type WHEN 'object' THEN json_extract(value, '$.name') WHEN 'text' THEN value END = ?)`;
 }
 
 const NOTES_ARRAY = "CASE WHEN json_valid(notes) THEN notes ELSE '[]' END";
+
+const SORT_FIELDS = {
+  artist: 'artist COLLATE NOCASE',
+  title: 'title COLLATE NOCASE',
+  rating: 'COALESCE(rating, 0)',
+  year: 'year',
+  date_added: 'date_added',
+  estimated_value: 'estimated_value',
+  listing_price_eur: 'listing_price_eur',
+  community_want: 'community_want',
+  community_have: 'community_have',
+};
+
+export function collectionOrder(query: { sortBy?: unknown; sortOrder?: unknown }) {
+  const key = typeof query.sortBy === 'string' && Object.hasOwn(SORT_FIELDS, query.sortBy)
+    ? query.sortBy as keyof typeof SORT_FIELDS : 'artist';
+  const direction = String(query.sortOrder).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+  return [
+    `${SORT_FIELDS[key]} ${direction} NULLS LAST`,
+    ...(key === 'artist' ? [] : [SORT_FIELDS.artist]),
+    ...(key === 'title' ? [] : [SORT_FIELDS.title]),
+    'id',
+  ].join(', ');
+}
 
 export function buildReleaseFilterWhere({ userId, filters = {}, baseClauses = [], mediaFieldId = 1 }: {
   userId: number;
@@ -29,27 +45,33 @@ export function buildReleaseFilterWhere({ userId, filters = {}, baseClauses = []
   baseClauses?: string[];
   mediaFieldId?: number | null;
 }): { clause: string; params: Array<string | number> } {
-  const { search, genre, style, decade, format, label, folder, condition } = createCollectionFilters(filters);
+  const { search, genre, style, decade, format, label, folder, condition, rating } = createCollectionFilters(filters);
   const clauses = ['user_id = ?', ...baseClauses];
   const params: Array<string | number> = [userId];
 
   if (search) {
-    clauses.push(`(artist LIKE ? ${LIKE_ESCAPE} OR title LIKE ? ${LIKE_ESCAPE})`);
-    params.push(`%${escapeLike(search)}%`, `%${escapeLike(search)}%`);
+    const query = catalogSearch(search, 'collection');
+    clauses.push(...query.clauses);
+    params.push(...query.params);
+  }
+
+  if (rating) {
+    clauses.push('COALESCE(rating, 0) = ?');
+    params.push(Number(rating));
   }
 
   if (genre) {
-    clauses.push(`genres LIKE ? ${LIKE_ESCAPE}`);
-    params.push(jsonStringToken(genre));
+    clauses.push(hasFacet('genres'));
+    params.push(genre);
   }
 
   if (style) {
-    clauses.push(`styles LIKE ? ${LIKE_ESCAPE}`);
-    params.push(jsonStringToken(style));
+    clauses.push(hasFacet('styles'));
+    params.push(style);
   }
 
   if (decade) {
-    const start = Number(decade);
+    const start = Number(decade.replace(/s$/i, ''));
     if (Number.isFinite(start)) {
       clauses.push('year >= ? AND year < ?');
       params.push(start, start + 10);
@@ -57,13 +79,13 @@ export function buildReleaseFilterWhere({ userId, filters = {}, baseClauses = []
   }
 
   if (format) {
-    clauses.push(`formats LIKE ? ${LIKE_ESCAPE}`);
-    params.push(jsonNameToken(format));
+    clauses.push(hasFacet('formats'));
+    params.push(format);
   }
 
   if (label) {
-    clauses.push(`labels LIKE ? ${LIKE_ESCAPE}`);
-    params.push(jsonNameToken(label));
+    clauses.push(hasFacet('labels'));
+    params.push(label);
   }
 
   if (folder) {
@@ -75,7 +97,7 @@ export function buildReleaseFilterWhere({ userId, filters = {}, baseClauses = []
   }
 
   if (condition && mediaFieldId) {
-    const matchesMediaField = `SELECT 1 FROM json_each(${NOTES_ARRAY}) WHERE CAST(json_extract(value, '$.field_id') AS INTEGER) = ?`;
+    const matchesMediaField = `SELECT 1 FROM json_each(${NOTES_ARRAY}) WHERE type = 'object' AND CAST(json_extract(value, '$.field_id') AS INTEGER) = ?`;
     if (condition === UNGRADED_CONDITION) {
       clauses.push(`NOT EXISTS (${matchesMediaField} AND COALESCE(json_extract(value, '$.value'), '') != '')`);
       params.push(mediaFieldId);
@@ -109,7 +131,7 @@ type FacetRow = {
   notes: unknown;
 };
 
-type FacetCacheEntry = { revision: number; expiresAt: number; facets: CollectionFacets };
+type FacetCacheEntry = { revision: number; expiresAt: number; data: ReturnType<typeof deriveCollectionFacets> };
 
 // SQLite's release triggers invalidate across all writer connections without
 // invalidating on session touches or settings writes. Weak keys avoid retaining
@@ -127,47 +149,67 @@ function facetName(value: unknown): string | null {
   return typeof name === 'string' && name ? name : null;
 }
 
-function deriveCollectionFacets(db: Database.Database, userId: number, mediaFieldId: number | null): CollectionFacets {
-  const releases = db.prepare<[number], FacetRow>('SELECT genres, styles, formats, labels, year, notes FROM releases WHERE user_id = ?').all(userId);
-  const genres = new Set<string>();
-  const styles = new Set<string>();
-  const formats = new Set<string>();
-  const labels = new Set<string>();
+function countEntries(counts: Map<string, number>, value: unknown) {
+  const values = parseJsonArray(value);
+  // A copy with two labels of the same name counts once when filtering.
+  const seen = values.length > 1 ? new Set<string>() : null;
+  for (const entry of values) {
+    const name = facetName(entry);
+    if (!name || seen?.has(name)) continue;
+    seen?.add(name);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+}
+
+function ranked(counts: Map<string, number>, limit = counts.size) {
+  return Array.from(counts, ([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, limit);
+}
+
+function deriveCollectionFacets(db: Database.Database, userId: number, mediaFieldId: number | null, notesFieldId: number) {
+  const releases = db.prepare<[number], FacetRow>('SELECT genres, styles, formats, labels, year, notes FROM releases WHERE user_id = ?').iterate(userId);
+  const genres = new Map<string, number>();
+  const styles = new Map<string, number>();
+  const formats = new Map<string, number>();
+  const labels = new Map<string, number>();
   const decades = new Set<number>();
-  const conditions = new Set<string>();
+  const conditions = new Map<string, number>();
+  let notesRecords = 0;
 
   for (const release of releases) {
-    for (const genre of parseJsonArray(release.genres)) {
-      if (typeof genre === 'string' && genre) genres.add(genre);
-    }
-    for (const style of parseJsonArray(release.styles)) {
-      if (typeof style === 'string' && style) styles.add(style);
-    }
-    for (const format of parseJsonArray(release.formats)) {
-      const name = facetName(format);
-      if (name) formats.add(name);
-    }
-    for (const label of parseJsonArray(release.labels)) {
-      const name = facetName(label);
-      if (name) labels.add(name);
-    }
-    if (release.year && Number.isFinite(release.year)) {
-      decades.add(Math.floor(release.year / 10) * 10);
-    }
+    countEntries(genres, release.genres);
+    countEntries(styles, release.styles);
+    countEntries(formats, release.formats);
+    countEntries(labels, release.labels);
+    if (release.year && release.year > 0) decades.add(Math.floor(release.year / 10) * 10);
+    let grade = '';
+    let hasNotes = false;
     for (const note of parseJsonArray(release.notes)) {
-      if (isRecord(note) && Number(note.field_id) === Number(mediaFieldId) && note.value) {
-        conditions.add(String(note.value));
-      }
+      if (!isRecord(note) || !note.value) continue;
+      if (Number(note.field_id) === mediaFieldId && !grade) grade = String(note.value);
+      if (Number(note.field_id) === notesFieldId && String(note.value).trim()) hasNotes = true;
+    }
+    if (hasNotes) notesRecords++;
+    if (mediaFieldId) {
+      const name = grade || UNGRADED_CONDITION;
+      conditions.set(name, (conditions.get(name) ?? 0) + 1);
     }
   }
 
+  const names = (counts: Map<string, number>) => [...counts.keys()].sort((a, b) => a.localeCompare(b));
   return {
-    genres: [...genres].sort((a, b) => a.localeCompare(b)),
-    styles: [...styles].sort((a, b) => a.localeCompare(b)),
-    decades: [...decades].sort((a, b) => a - b),
-    formats: [...formats].sort((a, b) => a.localeCompare(b)),
-    labels: [...labels].sort((a, b) => a.localeCompare(b)),
-    conditions: [...conditions]
+    facets: {
+      genres: names(genres),
+      styles: names(styles),
+      decades: [...decades].sort((a, b) => a - b),
+      formats: names(formats),
+      labels: names(labels),
+      conditions: [...conditions.keys()].filter(name => name !== UNGRADED_CONDITION),
+    },
+    breakdown: {
+      genres: ranked(genres, 12), styles: ranked(styles, 15), labels: ranked(labels, 20),
+      formats: ranked(formats), conditions: ranked(conditions), notesRecords,
+    },
   };
 }
 
@@ -183,15 +225,11 @@ function copyFilterOptions(facets: CollectionFacets, folders: CollectionFolder[]
   };
 }
 
-export function getCollectionFilterOptions(
-  db: Database.Database,
-  userId: number,
-  { folders = [], mediaFieldId = 1 }: { folders?: CollectionFolder[]; mediaFieldId?: number | null } = {},
-): CollectionFacets & { folders: CollectionFolder[] } {
+function getFacetData(db: Database.Database, userId: number, mediaFieldId: number | null, notesFieldId: number) {
   // Never read or publish cached facets from a transaction's temporary snapshot.
   // Both its rows and revision can roll back after this read.
   if (db.inTransaction) {
-    return copyFilterOptions(deriveCollectionFacets(db, userId, mediaFieldId), folders);
+    return deriveCollectionFacets(db, userId, mediaFieldId, notesFieldId);
   }
 
   // Stamp before reading rows: a concurrent commit after the SELECT must not
@@ -207,20 +245,34 @@ export function getCollectionFilterOptions(
     if (entry.expiresAt <= now) entries.delete(key);
   }
 
-  const key = `${userId}:${mediaFieldId}`;
+  const key = `${userId}:${mediaFieldId}:${notesFieldId}`;
   const cached = entries.get(key);
   if (cached && cached.revision === revision) {
     entries.delete(key);
     entries.set(key, cached);
-    return copyFilterOptions(cached.facets, folders);
+    return cached.data;
   }
 
-  const facets = deriveCollectionFacets(db, userId, mediaFieldId);
+  const data = deriveCollectionFacets(db, userId, mediaFieldId, notesFieldId);
   entries.delete(key);
-  entries.set(key, { revision, expiresAt: now + FACET_CACHE_TTL_MS, facets });
+  entries.set(key, { revision, expiresAt: now + FACET_CACHE_TTL_MS, data });
   if (entries.size > FACET_CACHE_MAX_ENTRIES) {
     const oldestKey = entries.keys().next().value;
     if (oldestKey !== undefined) entries.delete(oldestKey);
   }
-  return copyFilterOptions(facets, folders);
+  return data;
+}
+
+export function getCollectionFilterOptions(
+  db: Database.Database,
+  userId: number,
+  { folders = [], mediaFieldId = 1, notesFieldId = 3 }: {
+    folders?: CollectionFolder[]; mediaFieldId?: number | null; notesFieldId?: number;
+  } = {},
+): CollectionFacets & { folders: CollectionFolder[] } {
+  return copyFilterOptions(getFacetData(db, userId, mediaFieldId, notesFieldId).facets, folders);
+}
+
+export function getCollectionBreakdown(db: Database.Database, userId: number, mediaFieldId: number | null, notesFieldId: number) {
+  return getFacetData(db, userId, mediaFieldId, notesFieldId).breakdown;
 }

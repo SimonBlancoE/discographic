@@ -213,37 +213,13 @@ function markMissingDiscogsRows(
   targetUserId: number,
   syncedReleaseIds: number[],
 ): number {
-  if (syncedReleaseIds.length === 0) {
-    return db.prepare<[string, number, string]>(`
-      UPDATE radar_releases
-      SET source_status = ?,
-          updated_at = CURRENT_TIMESTAMP
-      WHERE user_id = ?
-        AND source_discogs = 1
-        AND source_status != ?
-    `).run(
-      RADAR_SOURCE_STATUS.MISSING,
-      targetUserId,
-      RADAR_SOURCE_STATUS.MISSING,
-    ).changes;
-  }
-
-  const placeholders = syncedReleaseIds.map(() => '?').join(', ');
-
-  return db.prepare<[string, number, string, ...number[]]>(`
+  return db.prepare<[string, number, string, string]>(`
     UPDATE radar_releases
-    SET source_status = ?,
-        updated_at = CURRENT_TIMESTAMP
-    WHERE user_id = ?
-      AND source_discogs = 1
-      AND source_status != ?
-      AND release_id NOT IN (${placeholders})
-  `).run(
-    RADAR_SOURCE_STATUS.MISSING,
-    targetUserId,
-    RADAR_SOURCE_STATUS.MISSING,
-    ...syncedReleaseIds,
-  ).changes;
+    SET source_status = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE user_id = ? AND source_discogs = 1 AND source_status != ?
+      AND release_id NOT IN (SELECT value FROM json_each(?))
+  `).run(RADAR_SOURCE_STATUS.MISSING, targetUserId, RADAR_SOURCE_STATUS.MISSING,
+    JSON.stringify(syncedReleaseIds)).changes;
 }
 
 export function syncRadarWantlist(

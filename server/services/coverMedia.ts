@@ -1,7 +1,8 @@
+import { DISCOGS_USER_AGENT } from '../middleware/rateLimit.js';
 import { existsSync, mkdirSync, renameSync } from 'fs';
 import { randomUUID } from 'node:crypto';
 import { createUserJobScope, type UserJobScope } from './userJobs.js';
-import { access, unlink, writeFile } from 'fs/promises';
+import { access, readFile, unlink, writeFile } from 'fs/promises';
 import { join } from 'path';
 import sharp from 'sharp';
 import { resolveRuntimePaths } from '../runtimePaths.js';
@@ -10,7 +11,6 @@ import { deadlineSignal, responseBodyChunks, withAbort } from '../requestCancell
 const { dataDir } = resolveRuntimePaths(import.meta.url);
 const coversDir = join(dataDir, 'covers');
 const REMOTE_IMAGE_HOSTS = new Set(['i.discogs.com', 'img.discogs.com']);
-const USER_AGENT = 'Discographic/1.0';
 
 const COVER_VARIANTS = {
   detail: { width: 720, quality: 84 },
@@ -42,7 +42,7 @@ function getCachePath(userId: string | number, releaseId: string | number, varia
   return join(getUserCoverDir(userId), `${releaseId}-${variant}.jpg`);
 }
 
-async function ensureDir(path: string): Promise<void> {
+function ensureDir(path: string): void {
   if (!existsSync(path)) {
     mkdirSync(path, { recursive: true });
   }
@@ -80,7 +80,8 @@ export async function fetchRemoteImage(url: string, {
     // A transport adapter can ignore abort. Dispose any response arriving after the
     // caller has left rather than starting a late read or retaining its body.
     const pending = fetch(url, {
-      headers: { 'User-Agent': USER_AGENT },
+      headers: { 'User-Agent': DISCOGS_USER_AGENT },
+      redirect: 'error',
       signal: operation.signal,
     }).then(received => {
       // Own cleanup before withAbort can lose the settlement race to cancellation.
@@ -95,7 +96,10 @@ export async function fetchRemoteImage(url: string, {
       throw new Error(`Remote fetch failed: HTTP ${response.status}`);
     }
     const chunks: Buffer[] = [];
+    let size = 0;
     for await (const chunk of responseBodyChunks(response, operation.signal)) {
+      size += chunk.byteLength;
+      if (size > 16 * 1024 * 1024) throw new Error('Remote cover too large');
       chunks.push(Buffer.from(chunk));
     }
     return {
@@ -108,6 +112,10 @@ export async function fetchRemoteImage(url: string, {
     operation.dispose();
   }
 }
+
+// Share only concurrent work for the same account, row, source and variant.
+// A changed cover invalidates in-flight writers before removing the old files.
+const building = new Map<string, { url: string; scope: UserJobScope; result: Promise<string> }>();
 
 export async function ensureCachedCover({
   release,
@@ -129,50 +137,74 @@ export async function ensureCachedCover({
 
   scope.assertCurrent();
   const variantConfig = COVER_VARIANTS[variant];
-  const userDir = getUserCoverDir(userId);
-  await ensureDir(userDir);
-  scope.assertCurrent();
-
   const cachePath = getCachePath(userId, release.id, variant);
-  try {
-    await access(cachePath);
-    scope.assertCurrent();
-    return cachePath;
-  } catch {
-    // Cache miss, continue and build it.
-  }
-  scope.assertCurrent();
-
   if (!release.cover_url || !isAllowedRemoteImageUrl(release.cover_url)) {
     throw new Error(t ? t('backend.media.coverUnavailable') : 'Cover image is not available');
   }
 
-  let source;
-  try {
-    source = await fetchRemoteImage(release.cover_url, { signal: scope.signal });
-  } catch {
-    scope.assertCurrent();
-    throw new Error(t ? t('backend.media.coverDownloadFailed') : 'Could not download cover image');
+  const url = release.cover_url;
+  const active = building.get(cachePath);
+  if (active && !active.scope.stopped && active.url === url) {
+    return withAbort(active.result, scope.signal);
   }
 
-  scope.assertCurrent();
-  const resized = await sharp(source.buffer)
-    .resize({ width: variantConfig.width, withoutEnlargement: true })
-    .jpeg({ quality: variantConfig.quality, mozjpeg: true })
-    .toBuffer();
-
-  scope.assertCurrent();
-  const temporaryPath = `${cachePath}.${randomUUID()}.tmp`;
+  const result = build();
+  building.set(cachePath, { url, scope, result });
   try {
-    await writeFile(temporaryPath, resized);
-    scope.assertCurrent();
-    // Commit synchronously with the ownership check: a reset cannot interleave here.
-    renameSync(temporaryPath, cachePath);
-    return cachePath;
+    return await result;
   } finally {
-    await unlink(temporaryPath).catch(error => {
-      if (!hasErrorCode(error, 'ENOENT')) throw error;
-    });
+    if (building.get(cachePath)?.result === result) building.delete(cachePath);
+  }
+
+  async function build() {
+    ensureDir(getUserCoverDir(userId));
+    const cached = await access(cachePath).then(() => true, () => false);
+    scope.assertCurrent();
+    if (building.get(cachePath)?.result !== result) throw new Error('Cover source changed');
+    if (cached) return cachePath;
+
+    // Prefer a warmed wall image for either smaller variant. Wait for an
+    // in-flight wall download instead of requesting the same URL twice.
+    let source: Buffer | null = null;
+    if (variant === 'poster' || variant === 'tapete') {
+      const wallPath = getCachePath(userId, release.id, 'wall');
+      const wall = building.get(wallPath);
+      if (wall && wall.url === url && !wall.scope.stopped) {
+        await withAbort(wall.result, scope.signal);
+      }
+      source = await readFile(wallPath).catch(() => null);
+    }
+    scope.assertCurrent();
+    if (!source) {
+      try {
+        source = (await fetchRemoteImage(url, { signal: scope.signal })).buffer;
+      } catch {
+        scope.assertCurrent();
+        throw new Error(t ? t('backend.media.coverDownloadFailed') : 'Could not download cover image');
+      }
+    }
+
+    scope.assertCurrent();
+    const resized = await sharp(source)
+      .rotate()
+      .resize({ width: variantConfig.width, withoutEnlargement: true })
+      .jpeg({ quality: variantConfig.quality, mozjpeg: true })
+      .toBuffer();
+
+    scope.assertCurrent();
+    const temporaryPath = `${cachePath}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temporaryPath, resized);
+      scope.assertCurrent();
+      if (building.get(cachePath)?.result !== result) throw new Error('Cover source changed');
+      // Commit synchronously with the ownership check: a reset cannot interleave here.
+      renameSync(temporaryPath, cachePath);
+      return cachePath;
+    } finally {
+      await unlink(temporaryPath).catch(error => {
+        if (!hasErrorCode(error, 'ENOENT')) throw error;
+      });
+    }
   }
 }
 
@@ -189,18 +221,16 @@ export async function removeCachedCovers({
 
   const variants = Object.keys(COVER_VARIANTS) as CoverVariant[];
 
-  await Promise.all(releaseIds.flatMap((releaseId) =>
-    variants.map(async (variant) => {
-      const cachePath = getCachePath(userId, releaseId, variant);
-      try {
-        await unlink(cachePath);
-      } catch (error) {
-        if (!hasErrorCode(error, 'ENOENT')) {
-          throw error;
-        }
-      }
-    })
-  ));
+  for (const id of releaseIds) {
+    for (const variant of variants) building.delete(getCachePath(userId, id, variant));
+  }
+  for (let start = 0; start < releaseIds.length; start += 32) {
+    await Promise.all(releaseIds.slice(start, start + 32).flatMap(id =>
+      variants.map(variant => unlink(getCachePath(userId, id, variant)).catch(error => {
+        if (!hasErrorCode(error, 'ENOENT')) throw error;
+      }))
+    ));
+  }
 }
 
 function computeOptimalTileSize(numItems: number, canvasWidth: number, canvasHeight: number): number {
@@ -232,59 +262,46 @@ export function selectTapeteVariant(rawTileSize: number): CoverVariant {
 export async function generateTapeteImage({
   releases,
   userId,
-  maxSize
+  maxSize,
+  scope = createUserJobScope(Number(userId)),
 }: {
   releases: ReleaseCover[];
   userId: string | number;
   maxSize: number;
+  scope?: UserJobScope;
 }): Promise<Buffer> {
-  const scope = createUserJobScope(Number(userId));
-  const rawTileSize = Math.floor(computeOptimalTileSize(releases.length, maxSize, maxSize));
+  scope.assertCurrent();
+  if (!releases.length) throw new Error('No covers available');
+  const rawTileSize = Math.max(1, Math.floor(computeOptimalTileSize(releases.length, maxSize, maxSize)));
   const variant = selectTapeteVariant(rawTileSize);
-  const variantMaxPx = COVER_VARIANTS[variant].width;
-  const tileSize = Math.min(rawTileSize, variantMaxPx);
-  const cols = Math.max(1, Math.floor(maxSize / tileSize));
-  const rows = Math.ceil(releases.length / cols);
-  const canvasWidth = cols * tileSize;
-  const canvasHeight = rows * tileSize;
-  const tiles: Array<string | null> = [];
-
-  for (const release of releases) {
-    try {
-      const cachePath = await ensureCachedCover({ release, userId, variant, scope });
-      tiles.push(cachePath);
-    } catch {
-      tiles.push(null);
-    }
+  const tileSize = Math.min(rawTileSize, COVER_VARIANTS[variant].width);
+  const cols = Math.min(releases.length, Math.max(1, Math.floor(maxSize / tileSize)));
+  const width = cols * tileSize;
+  const height = Math.ceil(releases.length / cols) * tileSize;
+  // Hold a single output raster and one decoded tile, not thousands of JPEG
+  // buffers and libvips compositing layers. Missing images keep their slot.
+  const pixels = Buffer.alloc(width * height * 3, Buffer.from([3, 7, 18]));
+  let drawn = 0;
+  for (const [index, release] of releases.entries()) {
     scope.assertCurrent();
-  }
-
-  const compositeInputs = [];
-  for (let i = 0; i < tiles.length; i += 1) {
-    const tilePath = tiles[i];
-    if (!tilePath) continue;
-
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-
-    compositeInputs.push({
-      input: await sharp(tilePath)
-        .resize({ width: tileSize, height: tileSize, fit: 'cover' })
-        .toBuffer(),
-      left: col * tileSize,
-      top: row * tileSize
-    });
-  }
-
-  return sharp({
-    create: {
-      width: canvasWidth,
-      height: canvasHeight,
-      channels: 3,
-      background: { r: 3, g: 7, b: 18 }
+    try {
+      const path = await ensureCachedCover({ release, userId, variant, scope });
+      const tile = await sharp(path).resize(tileSize, tileSize, { fit: 'cover' })
+        .toColourspace('srgb').removeAlpha().raw().toBuffer();
+      const left = (index % cols) * tileSize;
+      const top = Math.floor(index / cols) * tileSize;
+      for (let y = 0; y < tileSize; y++) {
+        const offset = y * tileSize * 3;
+        tile.copy(pixels, ((top + y) * width + left) * 3, offset, offset + tileSize * 3);
+      }
+      drawn++;
+    } catch {
+      scope.assertCurrent();
     }
-  })
-    .composite(compositeInputs)
-    .jpeg({ quality: 96, mozjpeg: true })
-    .toBuffer();
+  }
+  if (!drawn) throw new Error('No covers available');
+  const output = await sharp(pixels, { raw: { width, height, channels: 3 } })
+    .jpeg({ quality: 96 }).toBuffer();
+  scope.assertCurrent();
+  return output;
 }

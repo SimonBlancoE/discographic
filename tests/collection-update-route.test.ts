@@ -118,7 +118,9 @@ describe('PUT /api/collection/:id', () => {
   });
 
   it('rejects invalid ratings, grades and folders before calling Discogs', async () => {
-    expect((await put({ rating: 7 })).status).toBe(400);
+    for (const rating of [7, -1, null, false, '', [], ' ', 1.5]) {
+      expect((await put({ rating })).status).toBe(400);
+    }
     expect((await put({ media_condition: 'Excellent' })).status).toBe(400);
     expect((await put({ folder_id: 99 })).status).toBe(400);
     expect(discogs.updateRating).not.toHaveBeenCalled();

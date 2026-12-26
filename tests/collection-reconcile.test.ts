@@ -45,7 +45,7 @@ describe('collection reconciliation', () => {
   });
 
   it('deletes rows not seen in the latest sync for the target user', () => {
-    const removedIds = pruneUnseenReleases(db, 1, 42);
+    const removedIds = pruneUnseenReleases(db, 1, [2]);
 
     expect(removedIds).toEqual([1, 3]);
 
@@ -74,12 +74,12 @@ describe('collection reconciliation', () => {
   });
 
   it('returns an empty array when there is nothing to prune', () => {
-    const removedIds = pruneUnseenReleases(db, 1, 42);
+    const removedIds = pruneUnseenReleases(db, 1, [2]);
     expect(removedIds).toEqual([]);
   });
 
   it('prunes all rows when a successful sync sees zero records', () => {
-    const removedIds = pruneUnseenReleases(db, 2, 999);
+    const removedIds = pruneUnseenReleases(db, 2, []);
 
     expect(removedIds).toEqual([4]);
 

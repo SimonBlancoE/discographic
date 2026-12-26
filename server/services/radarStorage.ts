@@ -1,3 +1,5 @@
+import { catalogSearch } from './catalogSearch.js';
+import { paginate } from './pagination.js';
 import type Database from 'better-sqlite3';
 import {
   MARKETPLACE_STATUS,
@@ -8,7 +10,6 @@ import {
   RADAR_SOURCE_STATUS,
   type RadarLocalDecisionUpdate,
   type RadarCollectionMatch,
-  type RadarOpportunityReason,
   type RadarResponse,
   type RadarSourceOrigin,
 } from '../../shared/contracts/radar.js';
@@ -59,7 +60,7 @@ type RadarSummaryParams = {
   unavailableStatus: string;
 };
 
-type RadarSummaryRow = Record<keyof RadarResponse['summary'], number | null>;
+type RadarSummaryRow = Record<keyof RadarResponse['summary'] | 'highPriority' | 'inCollection', number>;
 
 type StoredRadarLocalDecisionUpdate = RadarLocalDecisionUpdate & {
   userId: number;
@@ -77,8 +78,6 @@ type CollectionMatchRow = RadarCollectionMatch & {
 };
 
 const RADAR_TABLE = 'radar_releases';
-const HIDDEN_OR_INACTIVE_SORT_BUCKET = 99;
-const DEFAULT_SORT_BUCKET = 0;
 
 const RADAR_BASE_COLUMN_DEFINITIONS: RadarColumnDefinition[] = [
   { name: 'id', sqlType: 'INTEGER PRIMARY KEY AUTOINCREMENT' },
@@ -167,52 +166,15 @@ function deriveSourceOrigin(sourceDiscogs: number | null, sourceFile: number | n
   return RADAR_SOURCE_ORIGIN.NONE;
 }
 
-function getOpportunityReasons(
-  _row: RadarRow,
-  _isInCollection: boolean,
-): RadarOpportunityReason[] {
-  return [];
-}
-
 function isDefaultVisible(row: RadarRow): boolean {
   return row.local_hidden !== 1
     && row.local_resolved !== 1
     && row.source_status !== RADAR_SOURCE_STATUS.MISSING;
 }
 
-function getSortBucket(_row: RadarRow, _reasons: RadarOpportunityReason[], defaultVisible: boolean): number {
-  if (!defaultVisible) {
-    return HIDDEN_OR_INACTIVE_SORT_BUCKET;
-  }
-
-  return DEFAULT_SORT_BUCKET;
-}
-
-function getPriorityRank(priority: string | null): number {
-  switch (priority) {
-    case RADAR_PRIORITY.HIGH:
-      return 0;
-    case RADAR_PRIORITY.LOW:
-      return 2;
-    case RADAR_PRIORITY.NORMAL:
-    default:
-      return 1;
-  }
-}
-
-function getTimestampRank(value: string | null): number {
-  if (!value) {
-    return 0;
-  }
-
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
 function toRadarItem(row: RadarRow, collectionMatches: ReadonlyMap<number, RadarCollectionMatch>) {
   const collectionMatch = collectionMatches.get(row.release_id) ?? null;
   const isInCollection = collectionMatch != null;
-  const reasons = getOpportunityReasons(row, isInCollection);
   const defaultVisible = isDefaultVisible(row);
 
   return {
@@ -247,7 +209,7 @@ function toRadarItem(row: RadarRow, collectionMatches: ReadonlyMap<number, Radar
       updated_at: row.updated_at,
     },
     opportunity: {
-      reasons,
+      reasons: [],
       default_visible: defaultVisible,
       is_in_collection: isInCollection,
       collection_match: collectionMatch,
@@ -255,19 +217,8 @@ function toRadarItem(row: RadarRow, collectionMatches: ReadonlyMap<number, Radar
   };
 }
 
-type RadarItem = ReturnType<typeof toRadarItem>;
-
-type SortableRadarItem = {
-  item: RadarItem;
-  bucket: number;
-  priority: number;
-  dateRank: number;
-};
-
-function getCollectionMatches(db: Database.Database, userId: number): Map<number, RadarCollectionMatch> {
-  if (!tableExists(db, 'releases')) {
-    return new Map<number, RadarCollectionMatch>();
-  }
+function getCollectionMatches(db: Database.Database, userId: number, rows: RadarRow[]) {
+  if (!rows.length || !tableExists(db, 'releases')) return new Map<number, RadarCollectionMatch>();
 
   const primaryReleaseOrderClause = hasColumn(db, 'releases', 'date_added')
     ? `
@@ -277,7 +228,7 @@ function getCollectionMatches(db: Database.Database, userId: number): Map<number
       `
     : 'r2.id DESC';
 
-  const rows = db.prepare<[{ userId: number }], CollectionMatchRow>(`
+  const matches = db.prepare<[{ userId: number; ids: string }], CollectionMatchRow>(`
     SELECT
       r.release_id,
       COUNT(*) AS copy_count,
@@ -291,46 +242,17 @@ function getCollectionMatches(db: Database.Database, userId: number): Map<number
       ) AS primary_release_id
     FROM releases AS r
     WHERE r.user_id = @userId
+      AND r.release_id IN (SELECT value FROM json_each(@ids))
     GROUP BY r.release_id
-  `).all({ userId });
+  `).all({ userId, ids: JSON.stringify(rows.map(row => row.release_id)) });
 
-  return new Map(rows.map((row) => [
+  return new Map(matches.map((row) => [
     row.release_id,
     {
       primary_release_id: row.primary_release_id,
       copy_count: row.copy_count,
     },
   ]));
-}
-
-function toSortableRadarItem(
-  row: RadarRow,
-  collectionMatches: ReadonlyMap<number, RadarCollectionMatch>,
-): SortableRadarItem {
-  const item = toRadarItem(row, collectionMatches);
-
-  return {
-    item,
-    bucket: getSortBucket(row, item.opportunity.reasons, item.opportunity.default_visible),
-    priority: getPriorityRank(row.local_priority),
-    dateRank: getTimestampRank(item.date_added ?? item.timestamps.updated_at ?? item.timestamps.created_at),
-  };
-}
-
-function compareSortableRadarItems(left: SortableRadarItem, right: SortableRadarItem): number {
-  if (left.bucket !== right.bucket) {
-    return left.bucket - right.bucket;
-  }
-
-  if (left.priority !== right.priority) {
-    return left.priority - right.priority;
-  }
-
-  if (left.dateRank !== right.dateRank) {
-    return right.dateRank - left.dateRank;
-  }
-
-  return (right.item.id ?? 0) - (left.item.id ?? 0);
 }
 
 function normalizeLegacyMarketplaceStatus(db: Database.Database): void {
@@ -430,35 +352,27 @@ export function updateRadarLocalDecision(
   return result.changes > 0;
 }
 
-export function getRadarSnapshot(db: Database.Database, userId: number): RadarResponse {
-  const rows = db.prepare<[{ userId: number }], RadarRow>(`
-    SELECT
-      ${RADAR_SELECT_COLUMNS}
-    FROM ${RADAR_TABLE}
-    WHERE user_id = @userId
-    ORDER BY COALESCE(updated_at, created_at) DESC, id DESC
-  `).all({ userId });
-  const collectionMatches = getCollectionMatches(db, userId);
+const ACTIVE = "local_hidden = 0 AND local_resolved = 0 AND source_status != 'missing'";
+const OWNED = `EXISTS (SELECT 1 FROM releases r WHERE r.user_id = radar_releases.user_id
+  AND r.release_id = radar_releases.release_id)`;
 
-  const summary = db.prepare<
-    [RadarSummaryParams],
-    RadarSummaryRow
-  >(`
-    SELECT
-      COUNT(*) AS total,
-      SUM(CASE
-        WHEN local_hidden = 0 AND local_resolved = 0 AND source_status != @missingStatus THEN 1
-        ELSE 0
-      END) AS active,
-      SUM(CASE WHEN local_hidden = 1 THEN 1 ELSE 0 END) AS hidden,
-      SUM(CASE WHEN local_resolved = 1 THEN 1 ELSE 0 END) AS resolved,
-      SUM(CASE WHEN source_status = @missingStatus THEN 1 ELSE 0 END) AS missingFromSource,
-      SUM(CASE WHEN marketplace_status = @pricedStatus THEN 1 ELSE 0 END) AS priced,
-      SUM(CASE WHEN marketplace_status = @pendingStatus THEN 1 ELSE 0 END) AS pending,
-      SUM(CASE WHEN marketplace_status = @failedStatus THEN 1 ELSE 0 END) AS failed,
-      SUM(CASE WHEN marketplace_status = @unavailableStatus THEN 1 ELSE 0 END) AS unavailable
-    FROM ${RADAR_TABLE}
-    WHERE user_id = @userId
+// Count decisions without materializing every release or matching copy. Only
+// the visible page needs the actual links and copy counts.
+export function getRadarCounts(db: Database.Database, userId: number) {
+  const owned = tableExists(db, 'releases') ? OWNED : '0';
+  return db.prepare<[RadarSummaryParams], RadarSummaryRow>(`
+    SELECT COUNT(*) AS total,
+      COUNT(*) FILTER (WHERE ${ACTIVE}) AS active,
+      COUNT(*) FILTER (WHERE ${ACTIVE} AND local_priority = 'high') AS highPriority,
+      COUNT(*) FILTER (WHERE ${ACTIVE} AND ${owned}) AS inCollection,
+      COUNT(*) FILTER (WHERE local_hidden = 1) AS hidden,
+      COUNT(*) FILTER (WHERE local_resolved = 1) AS resolved,
+      COUNT(*) FILTER (WHERE source_status = @missingStatus) AS missingFromSource,
+      COUNT(*) FILTER (WHERE marketplace_status = @pricedStatus) AS priced,
+      COUNT(*) FILTER (WHERE marketplace_status = @pendingStatus) AS pending,
+      COUNT(*) FILTER (WHERE marketplace_status = @failedStatus) AS failed,
+      COUNT(*) FILTER (WHERE marketplace_status = @unavailableStatus) AS unavailable
+    FROM ${RADAR_TABLE} WHERE user_id = @userId
   `).get({
     userId,
     missingStatus: RADAR_SOURCE_STATUS.MISSING,
@@ -466,14 +380,57 @@ export function getRadarSnapshot(db: Database.Database, userId: number): RadarRe
     pendingStatus: MARKETPLACE_STATUS.PENDING,
     failedStatus: MARKETPLACE_STATUS.FAILED,
     unavailableStatus: MARKETPLACE_STATUS.UNAVAILABLE,
-  });
-  const items = rows
-    .map((row) => toSortableRadarItem(row, collectionMatches))
-    .sort(compareSortableRadarItems)
-    .map(({ item }) => item);
+  })!;
+}
 
-  return normalizeRadarResponse({
-    items,
-    summary,
-  });
+const recent = 'julianday(COALESCE(date_added, updated_at, created_at)) DESC';
+const priority = `CASE local_priority WHEN 'high' THEN 0 WHEN 'low' THEN 2 ELSE 1 END, ${recent}`;
+const orderings = {
+  priority,
+  added: recent,
+  artist: 'artist COLLATE NOCASE, title COLLATE NOCASE',
+  title: 'title COLLATE NOCASE, artist COLLATE NOCASE',
+  year: 'year DESC NULLS LAST',
+  target: 'local_target_price_eur ASC NULLS LAST',
+};
+type RadarQuery = {
+  page?: unknown; limit?: unknown; sort?: unknown; filter?: unknown; search?: unknown;
+};
+
+export function getRadarSnapshot(db: Database.Database, userId: number, query?: RadarQuery | number): RadarResponse {
+  let where = 'WHERE user_id = ?';
+  let order = `CASE WHEN ${ACTIVE} THEN 0 ELSE 1 END, ${priority}`;
+  const params: (number | string)[] = [userId];
+  let pagination: RadarResponse['pagination'];
+  const summary = typeof query === 'number' ? undefined : getRadarCounts(db, userId);
+
+  if (typeof query === 'number') {
+    where += ' AND id = ?';
+    params.push(query);
+  } else if (query && summary) {
+    const filters = {
+      high_priority: `${ACTIVE} AND local_priority = 'high'`,
+      in_collection: `${ACTIVE} AND ${OWNED}`,
+      hidden: 'local_hidden = 1',
+      resolved: 'local_resolved = 1',
+      missing_from_source: "source_status = 'missing'",
+    };
+    const selected = typeof query.filter === 'string' && Object.hasOwn(filters, query.filter)
+      ? filters[query.filter as keyof typeof filters] : ACTIVE;
+    const search = catalogSearch(typeof query.search === 'string' ? query.search : '', 'radar');
+    where += ' AND ' + [selected, ...search.clauses].join(' AND ');
+    params.push(...search.params);
+    order = typeof query.sort === 'string' && Object.hasOwn(orderings, query.sort)
+      ? orderings[query.sort as keyof typeof orderings] : priority;
+    const { total } = db.prepare<unknown[], { total: number }>(
+      `SELECT COUNT(*) AS total FROM ${RADAR_TABLE} ${where}`).get(...params)!;
+    pagination = { ...paginate(query, total), highPriority: summary.highPriority, inCollection: summary.inCollection };
+    params.push(pagination.limit, (pagination.page - 1) * pagination.limit);
+  }
+  const rows = db.prepare<unknown[], RadarRow>(`
+    SELECT ${RADAR_SELECT_COLUMNS} FROM ${RADAR_TABLE} ${where}
+    ORDER BY ${order}, id DESC ${pagination ? 'LIMIT ? OFFSET ?' : ''}
+  `).all(...params);
+  const matches = getCollectionMatches(db, userId, rows);
+  return normalizeRadarResponse({ items: rows.map(row => toRadarItem(row, matches)), summary, pagination });
 }

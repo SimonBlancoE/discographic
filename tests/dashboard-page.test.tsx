@@ -149,6 +149,7 @@ describe('Dashboard page', () => {
         value_failed_records: 0,
         value_unavailable_records: 2,
       },
+      ratings: [16, 0, 0, 0, 1, 3],
       genres: [{ name: 'Techno', count: 8 }],
       decades: [{ name: '1990s', count: 7 }],
       formats: [{ name: 'Vinyl', count: 20 }],

@@ -36,6 +36,9 @@ function normalizeCollectionItem(value: unknown, invalid: (reason: string) => ne
     if (value == null || Array.isArray(value)) return value;
     return invalid('invalid array metadata');
   }
+  if (source.rating != null && (!integer(source.rating, 0) || source.rating > 5)) {
+    return invalid('invalid rating');
+  }
   const artistValues = array(release.artists);
   const artists = artistValues == null ? artistValues : artistValues.map(value => {
     const artist = record(value);
@@ -44,7 +47,7 @@ function normalizeCollectionItem(value: unknown, invalid: (reason: string) => ne
   });
   return {
     ...source, instance_id: source.instance_id,
-    rating: number(source.rating), folder_id: number(source.folder_id), date_added: text(source.date_added),
+    rating: source.rating, folder_id: number(source.folder_id), date_added: text(source.date_added),
     basic_information: {
       ...release, id: release.id, title: text(release.title), artists,
       year: number(release.year), master_id: number(release.master_id),

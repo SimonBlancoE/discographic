@@ -14,7 +14,8 @@ describe('collection filters', () => {
       format: '',
       label: '',
       folder: '',
-      condition: ''
+      condition: '',
+      rating: ''
     });
   });
 
@@ -39,15 +40,32 @@ describe('collection filters', () => {
       baseClauses: ["cover_url IS NOT NULL", "cover_url != ''"]
     });
 
-    expect(result.clause).toBe(
-      "WHERE user_id = ? AND cover_url IS NOT NULL AND cover_url != '' AND (artist LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\') AND labels LIKE ? ESCAPE '\\'"
-    );
-    expect(result.params).toEqual([9, '%Theo%', '%Theo%', '%"name":"Warp"%']);
+    expect(result.clause).toContain("WHERE user_id = ? AND cover_url IS NOT NULL AND cover_url != ''");
+    expect(result.clause).toContain('instr(COALESCE(search_text, catalog_text(artist, title, labels)), ?) > 0');
+    expect(result.clause).toContain('json_valid(labels)');
+    expect(result.params).toEqual([9, 'theo', 'Warp']);
   });
 
-  it('matches whole genre/style entries and escapes LIKE wildcards', () => {
+  it('matches whole genre/style entries and keeps literal wildcards', () => {
     const result = buildReleaseFilterWhere({ userId: 1, filters: { genre: 'Rock', search: '100%_' } });
-    expect(result.params).toEqual([1, '%100\\%\\_%', '%100\\%\\_%', '%"Rock"%']);
+    expect(result.params).toEqual([1, '100%_', 'Rock']);
+  });
+
+  it('treats both older names and formatted JSON as exact, literal facets', () => {
+    const db = new Database(':memory:');
+    try {
+      db.exec('CREATE TABLE releases (id INTEGER PRIMARY KEY, user_id INTEGER, labels TEXT, formats TEXT)');
+      const add = db.prepare('INSERT INTO releases (user_id, labels, formats) VALUES (?, ?, ?)');
+      add.run(1, '["100%_"]', '["Vinyl"]');
+      add.run(1, '[{ "name" : "100%_" }]', '[{"name": "Vinyl"}]');
+      add.run(1, '["100Xy","prefix100%_"]', '["Vinyl"]');
+      add.run(1, 'malformed', '[]');
+      add.run(2, '["100%_"]', '["Vinyl"]');
+      const { clause, params } = buildReleaseFilterWhere({ userId: 1, filters: { label: '100%_', format: 'Vinyl' } });
+      expect(db.prepare(`SELECT id FROM releases ${clause} ORDER BY id`).pluck().all(...params)).toEqual([1, 2]);
+    } finally {
+      db.close();
+    }
   });
 
   it('filters by folder and by media condition, including ungraded releases', () => {

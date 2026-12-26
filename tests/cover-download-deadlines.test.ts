@@ -8,7 +8,7 @@ import { cancelUserJobs, createUserJobScope } from '../server/services/userJobs.
 
 const dataDir = mkdtempSync(join(tmpdir(), 'discographic-cover-deadlines-'));
 vi.stubEnv('DISCOGRAPHIC_DATA_DIR', dataDir);
-const { fetchRemoteImage, ensureCachedCover, generateTapeteImage } = await import('../server/services/coverMedia.js');
+const { fetchRemoteImage, ensureCachedCover, generateTapeteImage, removeCachedCovers } = await import('../server/services/coverMedia.js');
 const url = 'https://i.discogs.com/fixture.jpg';
 let source: Buffer;
 function deferred<T>() {
@@ -106,7 +106,7 @@ it('preserves successful bytes, content type, and user agent while releasing res
   vi.useFakeTimers(); const scope = createUserJobScope(912); const response = image();
   const transport = vi.fn<typeof fetch>(async () => response); vi.stubGlobal('fetch', transport);
   await expect(fetchRemoteImage(url, { signal: scope.signal })).resolves.toEqual({ contentType: 'image/png', buffer: source });
-  expect(new Headers(transport.mock.calls[0][1]?.headers).get('user-agent')).toBe('Discographic/1.0');
+  expect(new Headers(transport.mock.calls[0][1]?.headers).get('user-agent')).toBe('Discographic/0.5 (+https://github.com/SimonBlancoE/discographic)');
   expect(response.body?.locked).toBe(false); expect(getEventListeners(scope.signal, 'abort')).toHaveLength(0); expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -144,4 +144,48 @@ it.each([0, -1, Infinity, NaN, 2_147_483_648])('rejects invalid cover deadlines 
   const transport = vi.fn<typeof fetch>(async () => image()); vi.stubGlobal('fetch', transport);
   await expect(fetchRemoteImage(url, { deadlineMs })).rejects.toBeInstanceOf(RangeError);
   expect(transport).not.toHaveBeenCalled();
+});
+
+it('coalesces requests and reuses the wall cover for the poster without sharing across users', async () => {
+  const transport = vi.fn(async () => image());
+  vi.stubGlobal('fetch', transport);
+  const input = { userId: 51, release: { id: 33, cover_url: url }, variant: 'wall' };
+  const paths = await Promise.all(Array.from({ length: 10 }, () => ensureCachedCover(input)));
+  expect(new Set(paths).size).toBe(1);
+  const poster = await ensureCachedCover({ ...input, variant: 'poster' });
+  expect((await sharp(poster).metadata()).format).toBe('jpeg');
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(await ensureCachedCover({ ...input, userId: 52 })).not.toBe(paths[0]);
+  expect(transport).toHaveBeenCalledTimes(2);
+});
+
+it('discards in-flight bytes when the source changes and keeps the replacement', async () => {
+  const request = deferred<Response>();
+  const transport = vi.fn(async () => image()).mockImplementationOnce(() => request.promise);
+  vi.stubGlobal('fetch', transport);
+  const userId = 53;
+  const stale = ensureCachedCover({ release: { id: 33, cover_url: url }, userId, variant: 'wall' }).catch(error => error);
+  await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce());
+  await removeCachedCovers({ userId, releaseIds: [33] });
+  const path = await ensureCachedCover({ release: { id: 33, cover_url: url + '?new' }, userId, variant: 'wall' });
+  request.resolve(image());
+  await expect(stale).resolves.toMatchObject({ message: 'Cover source changed' });
+  expect(existsSync(path)).toBe(true);
+  expect(readdirSync(join(dataDir, 'covers', String(userId)))).toEqual(['33-wall.jpg']);
+});
+
+it('composes a bounded mat from existing thumbnails and keeps missing tiles dark', async () => {
+  const userId = 54;
+  const transport = vi.fn(async () => image());
+  vi.stubGlobal('fetch', transport);
+  const release = { id: 7, cover_url: url };
+  await ensureCachedCover({ release, userId, variant: 'wall' });
+  const releases = Array.from({ length: 25 }, (_, i) => i === 1 ? { id: 8, cover_url: null } : release);
+  const bytes = await generateTapeteImage({ userId, releases, maxSize: 1_000 });
+  expect(transport).toHaveBeenCalledOnce();
+  const { data, info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+  expect(info).toMatchObject({ width: 1_000, height: 1_000, channels: 3 });
+  expect(data[100 * 3]).toBeGreaterThan(245);
+  expect(data[300 * 3]).toBeLessThan(12);
+  expect(data.at(-1)).toBeGreaterThan(245);
 });

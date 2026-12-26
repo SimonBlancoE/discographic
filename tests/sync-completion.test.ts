@@ -110,7 +110,9 @@ it('keeps status and log active, excludes a second POST through inventory and th
   expect(log()).toMatchObject({ status: 'completed', records_synced: 1, finished_at: expect.any(String) });
   expect(db.prepare('SELECT * FROM terminal_updates').all()).toEqual([{ status: 'completed' }]);
   expect(existsSync(join(dataDir, 'covers', String(userId), '1-wall.jpg'))).toBe(true);
+  expect(covers).toBe(1);
   expect((await api()).status).toBe(200); await terminal();
+  expect(covers).toBe(1);
 });
 
 it('propagates inventory failure into one failed terminal result and releases ownership for retry', async () => {

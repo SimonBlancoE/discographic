@@ -128,6 +128,16 @@ describe('Local collection filter facet cache', () => {
     expect(scans()).toBe(6);
   });
 
+  it('keeps facets during ratings, price reviews and identical metadata refreshes', () => {
+    const { db, scans } = openDatabase();
+    insertRelease(db);
+    db.exec('ALTER TABLE releases ADD COLUMN rating INTEGER; ALTER TABLE releases ADD COLUMN estimated_value REAL');
+    getCollectionFilterOptions(db, 1);
+    db.exec('UPDATE releases SET rating = 4, estimated_value = 28; UPDATE releases SET genres = genres');
+    expect(getCollectionFilterOptions(db, 1).genres).toEqual(['Electronic']);
+    expect(scans()).toBe(1);
+  });
+
   it('notices commits by another SQLite connection', () => {
     const directory = mkdtempSync(join(tmpdir(), 'discographic-facets-'));
     directories.push(directory);
@@ -167,14 +177,13 @@ describe('Local collection filter facet cache', () => {
     vi.spyOn(first.db, 'prepare').mockImplementation((sql: string) => {
       const statement = prepare(sql);
       if (sql === facetSql) {
-        const all = statement.all.bind(statement);
-        vi.spyOn(statement, 'all').mockImplementation((...params: unknown[]) => {
-          const rows = all(...params);
+        const iterate = statement.iterate.bind(statement);
+        vi.spyOn(statement, 'iterate').mockImplementation(function* (...params: unknown[]) {
+          yield* iterate(...params);
           if (commitAfterRead) {
             commitAfterRead = false;
             second.db.prepare('UPDATE releases SET genres = ? WHERE user_id = ?').run('["Jazz"]', 1);
           }
-          return rows;
         });
       }
       return statement;

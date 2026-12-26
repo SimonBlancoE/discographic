@@ -1,170 +1,75 @@
-// @ts-nocheck
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import type { Server } from 'node:http';
 import express from 'express';
-import type { Server } from 'http';
-import { RADAR_PRIORITY } from '../shared/contracts/radar.js';
+import session from 'express-session';
 
-const getSettingForUser = vi.hoisted(() => vi.fn());
-const getRadarForUser = vi.hoisted(() => vi.fn());
-const parseJson = vi.hoisted(() => vi.fn());
-const convertAmount = vi.hoisted(() => vi.fn());
-const prepare = vi.hoisted(() => vi.fn());
+const directory = mkdtempSync(join(tmpdir(), 'discographic-stats-'));
+vi.stubEnv('DISCOGRAPHIC_DATA_DIR', directory);
+const { default: db, createUser } = await import('../server/db.js');
+const { default: statsRouter } = await import('../server/routes/stats.js');
+const userId = createUser('collector', 'unused').id;
+const otherId = createUser('other', 'unused').id;
+let server: Server;
+let url: string;
 
-vi.mock('../server/db.js', () => ({
-  default: {
-    prepare,
-  },
-  getUserById: (id) => id === 7 ? { id: 7, username: 'collector', role: 'user', created_at: null, auth_epoch: 0 } : undefined,
-  getSettingForUser,
-  getRadarForUser,
-  getCollectionFieldMap: () => ({ notesFieldId: 3, mediaFieldId: 1, sleeveFieldId: 2, mediaOptions: [], sleeveOptions: [] }),
-  getCollectionFolders: () => [],
-  parseJson,
-}));
-
-vi.mock('../server/services/exchangeRates.js', async () => {
-  const actual = await vi.importActual('../server/services/exchangeRates.js');
-  return {
-    ...actual,
-    convertAmount,
-  };
+beforeAll(async () => {
+  const app = express();
+  app.use(session({ secret: 'test-only', resave: false, saveUninitialized: false }));
+  app.use((req, _res, next) => {
+    req.session.userId = userId;
+    req.session.authEpoch = 0;
+    next();
+  });
+  app.use('/api/stats', statsRouter);
+  await new Promise<void>(resolve => { server = app.listen(0, '127.0.0.1', () => resolve()); });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Failed to bind test server');
+  url = `http://127.0.0.1:${address.port}/api/stats`;
 });
 
-const { default: statsRouter } = await import('../server/routes/stats.js');
+afterAll(async () => {
+  if (server) await new Promise<void>(resolve => server.close(() => resolve()));
+  db.close();
+  vi.unstubAllEnvs();
+  rmSync(directory, { recursive: true, force: true });
+});
 
-describe('stats route', () => {
-  let server: Server;
-  let baseUrl = '';
+it('counts active Radar opportunities and collection copies only for the current collector', async () => {
+  const want = db.prepare(`INSERT INTO radar_releases
+    (user_id, release_id, title, artist, local_priority, local_hidden)
+    VALUES (?, ?, 'Album', 'Artist', ?, ?)`);
+  want.run(userId, 10, 'normal', 0);
+  want.run(userId, 11, 'high', 0);
+  want.run(userId, 12, 'high', 1);
+  want.run(userId, 13, 'normal', 0);
+  want.run(otherId, 10, 'high', 0);
+  const own = db.prepare(`INSERT INTO releases
+    (user_id, release_id, instance_id, title, artist, genres, labels, notes, rating, estimated_value, marketplace_status)
+    VALUES (?, ?, ?, 'Album', 'Artist', '["Jazz","Jazz"]', '[{"name":"A"},{"name":"A"}]', ?, ?, ?, ?)`);
+  own.run(userId, 11, 1, '[{"field_id":1,"value":"Mint (M)"},{"field_id":3,"value":"Test"}]', 5, 23.75, 'priced');
+  own.run(userId, 11, 2, '[{"field_id":3,"value":"  "}]', null, 2, 'pending');
+  own.run(userId, 12, 3, 'broken JSON', 0, 0, 'unavailable');
+  own.run(otherId, 10, 4, '[]', 3, 400, 'priced');
 
-  beforeEach(async () => {
-    getSettingForUser.mockReset();
-    getRadarForUser.mockReset();
-    parseJson.mockReset();
-    convertAmount.mockReset();
-    prepare.mockReset();
-
-    getSettingForUser.mockReturnValue('EUR');
-    parseJson.mockImplementation((_value, fallback) => fallback);
-    convertAmount.mockImplementation(async (value) => value);
-    getRadarForUser.mockReturnValue({
-      items: [
-        {
-          opportunity: {
-            reasons: [],
-            default_visible: true,
-            is_in_collection: false,
-          },
-          local: {
-            priority: RADAR_PRIORITY.NORMAL,
-          },
-        },
-        {
-          opportunity: {
-            reasons: [],
-            default_visible: true,
-            is_in_collection: true,
-          },
-          local: {
-            priority: RADAR_PRIORITY.HIGH,
-          },
-        },
-        {
-          opportunity: {
-            reasons: [],
-            default_visible: false,
-            is_in_collection: true,
-          },
-          local: {
-            priority: RADAR_PRIORITY.HIGH,
-          },
-        },
-        {
-          opportunity: {
-            reasons: [],
-            default_visible: true,
-            is_in_collection: false,
-          },
-          local: {
-            priority: RADAR_PRIORITY.NORMAL,
-          },
-        },
-      ],
-      summary: {
-        total: 4,
-        active: 3,
-        hidden: 1,
-        resolved: 0,
-        missingFromSource: 0,
-        priced: 2,
-        pending: 1,
-        failed: 0,
-        unavailable: 1,
-      },
-    });
-
-    prepare.mockImplementation((sql: string) => ({
-      get: (...args: unknown[]) => {
-        if (sql.includes('COUNT(*) AS count')) {
-          return { count: 0 };
-        }
-        if (sql.includes('SUM(estimated_value)')) {
-          return { total: 0 };
-        }
-        if (sql.includes('FROM sync_log')) {
-          return null;
-        }
-
-        throw new Error(`Unhandled get query in stats route test: ${sql} :: ${JSON.stringify(args)}`);
-      },
-      all: () => [],
-    }));
-
-    const app = express();
-    app.use((req, _res, next) => {
-      req.session = { userId: 7, authEpoch: 0 };
-      req.t = (key: string) => key;
-      next();
-    });
-    app.use('/api/stats', statsRouter);
-
-    await new Promise<void>((resolve) => {
-      server = app.listen(0, () => {
-        const address = server.address();
-        if (!address || typeof address === 'string') {
-          throw new Error('Failed to bind test server');
-        }
-
-        baseUrl = `http://127.0.0.1:${address.port}`;
-        resolve();
-      });
-    });
+  const response = await fetch(url);
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toMatchObject({
+    radar: { totalWanted: 4, activeOpportunities: 3, belowTarget: 1, alreadyOwned: 1 },
+    totals: {
+      total_records: 3, total_value: 23.75, rated_records: 1, notes_records: 1,
+      priced_records: 1, value_pending_records: 1, value_failed_records: 0, value_unavailable_records: 1,
+    },
+    ratings: [2, 0, 0, 0, 0, 1],
+    genres: [{ name: 'Jazz', count: 3 }],
+    labels: [{ name: 'A', count: 3 }],
+    conditions: expect.arrayContaining([{ name: 'Mint (M)', count: 1 }, { name: '__ungraded__', count: 2 }]),
   });
 
-  afterEach(async () => {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-
-        resolve();
-      });
-    });
-  });
-
-  it('returns compact user-scoped Radar counts for the dashboard summary', async () => {
-    const response = await fetch(`${baseUrl}/api/stats`);
-
-    expect(response.status).toBe(200);
-    expect(getRadarForUser).toHaveBeenCalledWith(7);
-    await expect(response.json()).resolves.toMatchObject({
-      radar: {
-        totalWanted: 4,
-        activeOpportunities: 3,
-        belowTarget: 1,
-        alreadyOwned: 1,
-      },
-    });
+  db.prepare('UPDATE releases SET rating = 4 WHERE user_id = ? AND instance_id = 2').run(userId);
+  await expect((await fetch(url)).json()).resolves.toMatchObject({
+    ratings: [1, 0, 0, 0, 1, 1], totals: { rated_records: 2 },
   });
 });

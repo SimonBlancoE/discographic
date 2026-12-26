@@ -75,6 +75,8 @@ export type DashboardStats = {
     value_failed_records: number;
     value_unavailable_records: number;
   };
+  /** Counts indexed by stars. Zero is unrated. */
+  ratings: number[];
   genres: NamedCountRow[];
   decades: NamedCountRow[];
   formats: NamedCountRow[];
@@ -267,6 +269,7 @@ function normalizeRadarSummary(radar: unknown): DashboardRadarSummary {
 
 export function normalizeDashboardStats(payload: UnknownRecord = {}): DashboardStats {
   const totals = asRecord(payload?.totals) ?? {};
+  const ratings = asArray(payload?.ratings);
 
   return {
     totals: {
@@ -279,6 +282,7 @@ export function normalizeDashboardStats(payload: UnknownRecord = {}): DashboardS
       value_failed_records: asNumber(totals.value_failed_records),
       value_unavailable_records: asNumber(totals.value_unavailable_records)
     },
+    ratings: Array.from({ length: 6 }, (_, index) => Math.max(0, Math.trunc(asNumber(ratings[index])))),
     genres: normalizeNamedCountRows(payload.genres),
     decades: normalizeNamedCountRows(payload.decades),
     formats: normalizeNamedCountRows(payload.formats),

@@ -43,7 +43,7 @@ afterAll(async () => {
 it('preserves successful authenticated proxy bytes and cache headers', async () => {
   const response = await proxy(); expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toBe('image/png');
-  expect(response.headers.get('cache-control')).toBe('public, max-age=86400');
+  expect(response.headers.get('cache-control')).toBe('private, max-age=86400');
   expect(new Uint8Array(await response.arrayBuffer())).toEqual(source);
 });
 

@@ -1,3 +1,6 @@
+import { watchCollectionWrites, type SnapshotEdits } from '../services/collectionWriters.js';
+import { parseStoredNotes, replaceNoteText } from '../services/notes.js';
+import { catalogText } from '../services/catalogSearch.js';
 import type { DiscogsClient } from '../discogs.js';
 import type { UserJobScope } from '../services/userJobs.js';
 import type { TranslationVars } from '../../shared/i18n.js';
@@ -35,7 +38,6 @@ type RunInput = { userId: number; discogs: DiscogsClient; run: UserJobScope };
 
 const router = express.Router();
 const PER_PAGE = 100;
-const ENRICH_BATCH_SIZE = 30;
 const syncStates = new Map<number, SyncProgress>();
 // One token per running job so a stop + restart cannot leave two loops alive for the same user.
 const syncRuns: RunRegistry = new Map();
@@ -131,11 +133,12 @@ const upsertStmt = db.prepare(`
   INSERT INTO releases (
     user_id, release_id, instance_id, title, artist, year, genres, styles, formats,
     labels, country, cover_url, rating, notes, date_added, estimated_value, marketplace_status, last_seen_sync_id,
-    tracklist, folder_id, raw_json, master_id, synced_at
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    tracklist, folder_id, raw_json, master_id, search_text, synced_at
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
   ON CONFLICT(user_id, instance_id) DO UPDATE SET
     release_id = excluded.release_id,
     title = excluded.title,
+    search_text = excluded.search_text,
     artist = excluded.artist,
     year = excluded.year,
     genres = excluded.genres,
@@ -150,14 +153,41 @@ const upsertStmt = db.prepare(`
     date_added = excluded.date_added,
     last_seen_sync_id = excluded.last_seen_sync_id,
     folder_id = excluded.folder_id,
-    raw_json = excluded.raw_json,
+    raw_json = CASE WHEN json_type(
+      CASE WHEN json_valid(releases.raw_json) THEN releases.raw_json END, '$.tracklist'
+    ) = 'array' THEN releases.raw_json ELSE excluded.raw_json END,
     synced_at = CURRENT_TIMESTAMP
+  WHERE (releases.release_id, releases.title, releases.artist, releases.year, releases.genres,
+         releases.styles, releases.formats, releases.labels, releases.master_id, releases.cover_url,
+         releases.rating, releases.notes, releases.date_added, releases.folder_id)
+    IS NOT (excluded.release_id, excluded.title, excluded.artist, excluded.year, excluded.genres,
+            excluded.styles, excluded.formats, excluded.labels, COALESCE(excluded.master_id, releases.master_id),
+            excluded.cover_url, excluded.rating, excluded.notes, excluded.date_added, excluded.folder_id)
 `);
 
-const upsertBatch = db.transaction((userId: number, syncId: number, items: Awaited<ReturnType<typeof fetchCompleteCollection>>) => {
+const applySnapshot = db.transaction((
+  userId: number, syncId: number, items: Awaited<ReturnType<typeof fetchCompleteCollection>>, edits: SnapshotEdits,
+) => {
+  const pending = new Set(db.prepare<[number], { instance_id: number }>(
+    'SELECT DISTINCT instance_id FROM pending_import_edits WHERE user_id = ?'
+  ).all(userId).map(row => row.instance_id));
+  const covers = new Map(db.prepare<[number], Pick<ReleaseRow, 'id' | 'instance_id' | 'cover_url'>>(
+    "SELECT id, instance_id, cover_url FROM releases WHERE user_id = ? AND cover_url IS NOT NULL AND cover_url != ''"
+  ).all(userId).map(row => [row.instance_id, row]));
+  const changedCovers: number[] = [];
   for (const item of items) {
     const mapped = mapCollectionItem(item);
-    Object.assign(mapped, overlayPendingImportEdits(db, userId, mapped.instance_id, mapped));
+    const previous = covers.get(mapped.instance_id);
+    if (previous && previous.cover_url !== mapped.cover_url) changedCovers.push(previous.id);
+    for (const [fieldId, value] of edits.get(mapped.instance_id) ?? []) {
+      if (fieldId === 'folder') mapped.folder_id = Number(value);
+      else if (fieldId === 0) mapped.rating = Number(value);
+      else mapped.notes = stringifyJson(replaceNoteText(parseStoredNotes(mapped.notes), value, fieldId));
+    }
+    // A newer pending import takes precedence over an earlier acknowledgement.
+    if (pending.has(mapped.instance_id)) {
+      Object.assign(mapped, overlayPendingImportEdits(db, userId, mapped.instance_id, mapped));
+    }
     upsertStmt.run(
       userId,
       mapped.release_id,
@@ -180,9 +210,13 @@ const upsertBatch = db.transaction((userId: number, syncId: number, items: Await
       '[]',
       mapped.folder_id,
       mapped.raw_json,
-      mapped.master_id
+      mapped.master_id,
+      catalogText(mapped.artist, mapped.title, mapped.labels)
     );
   }
+  const removed = pruneUnseenReleases(db, userId, items.map(item => item.instance_id));
+  markMissingPendingInstances(db, userId);
+  return removed.concat(changedCovers);
 });
 
 async function syncCollectionMetadata({ userId, discogs, run }: RunInput) {
@@ -219,44 +253,43 @@ async function syncCollectionMetadata({ userId, discogs, run }: RunInput) {
 }
 
 async function runSync({ userId, logId, discogs, locale, run }: RunInput & { logId: number; locale: string }) {
-  const releases = await fetchCompleteCollection(async (page, perPage) => {
-    run.assertCurrent();
-    const payload = await discogs.getCollection(page, perPage, { signal: run.signal });
-    run.assertCurrent();
-    return payload;
-  }, PER_PAGE, ({ page, pages, items, current }) => {
-    run.assertCurrent();
-    setSyncState(userId, {
-      locale,
-      phase: 'downloading',
-      total: items,
-      current,
-      message: syncT(locale, 'backend.sync.page', { page, pages, count: current })
+  const writes = watchCollectionWrites(userId);
+  let totalSynced: number;
+  let invalidated: number[];
+  try {
+    const releases = await fetchCompleteCollection(async (page, perPage) => {
+      run.assertCurrent();
+      const payload = await discogs.getCollection(page, perPage, { signal: run.signal });
+      run.assertCurrent();
+      return payload;
+    }, PER_PAGE, ({ page, pages, items, current }) => {
+      run.assertCurrent();
+      setSyncState(userId, {
+        locale,
+        phase: 'downloading',
+        total: items,
+        current,
+        message: syncT(locale, 'backend.sync.page', { page, pages, count: current })
+      });
     });
-  });
-  if (run.stopped || syncRuns.get(userId) !== run) return;
+    if (run.stopped || syncRuns.get(userId) !== run) return;
 
-  // Apply only after the complete snapshot has coherent metadata and unique instance coverage.
-  // Download progress counts observed rows; recordsSynced counts committed Local collection rows.
-  const totalItems = releases.length;
-  upsertBatch(userId, logId, releases);
-  const totalSynced = releases.length;
+    // Apply only after the complete snapshot has coherent metadata and unique instance coverage.
+    // Download progress counts observed rows; recordsSynced counts committed Local collection rows.
+    totalSynced = releases.length;
+    invalidated = applySnapshot(userId, logId, releases, writes.edits);
+  } finally {
+    writes.close();
+  }
   setSyncState(userId, { recordsSynced: totalSynced });
 
-  await syncCollectionMetadata({ userId, discogs, run });
-  if (run.stopped) {
-    return;
-  }
-
-  // Snapshot validation proves observable page/identity coverage, not remote atomicity while
-  // the user's collection changes on Discogs. Only a validated snapshot reaches reconciliation.
-  const removedReleaseIds = pruneUnseenReleases(db, userId, logId);
-  markMissingPendingInstances(db, userId);
-  if (removedReleaseIds.length) {
-    await removeCachedCovers({ userId, releaseIds: removedReleaseIds }).catch((error) => {
+  if (invalidated.length) {
+    await removeCachedCovers({ userId, releaseIds: invalidated }).catch((error) => {
       console.log('[sync] cache cleanup failed:', errorMessage(error));
     });
   }
+  if (run.stopped) return;
+  await syncCollectionMetadata({ userId, discogs, run });
 
   // A run cancelled by an account reset must not report into the state of whatever runs next.
   if (run.stopped) {
@@ -273,7 +306,7 @@ async function runSync({ userId, logId, discogs, locale, run }: RunInput & { log
   setSyncState(userId, {
     phase: 'inventory',
     current: totalSynced,
-    total: totalItems,
+    total: totalSynced,
     recordsSynced: totalSynced,
     message: syncT(locale, 'backend.sync.inventoryPreparing'),
     enrichment: {
@@ -329,9 +362,14 @@ async function syncInventory({ userId, discogs, run }: RunInput) {
     }, PER_PAGE);
     if (run.stopped) return;
 
-    const clearListings = db.prepare('UPDATE releases SET listing_status = NULL, listing_price = NULL, listing_currency = NULL, listing_price_eur = NULL WHERE user_id = ?');
+    const clearListings = db.prepare(`
+      UPDATE releases SET listing_status = NULL, listing_price = NULL, listing_currency = NULL, listing_price_eur = NULL
+      WHERE user_id = ? AND (listing_status IS NOT NULL OR listing_price IS NOT NULL
+        OR listing_currency IS NOT NULL OR listing_price_eur IS NOT NULL)
+        AND release_id NOT IN (SELECT value FROM json_each(?))
+    `);
     if (!allListings.length) {
-      clearListings.run(userId);
+      clearListings.run(userId, '[]');
       return;
     }
 
@@ -374,12 +412,18 @@ async function syncInventory({ userId, discogs, run }: RunInput) {
     }
 
     // Update releases that match
-    const updateStmt = db.prepare('UPDATE releases SET listing_status = ?, listing_price = ?, listing_currency = ?, listing_price_eur = ? WHERE user_id = ? AND release_id = ?');
+    const updateStmt = db.prepare(`
+      UPDATE releases SET listing_status = @status, listing_price = @price,
+        listing_currency = @currency, listing_price_eur = @priceEur
+      WHERE user_id = @userId AND release_id = @releaseId
+        AND (listing_status, listing_price, listing_currency, listing_price_eur)
+          IS NOT (@status, @price, @currency, @priceEur)
+    `);
     // Listings are replaced atomically so a failed fetch never leaves the collection looking delisted.
     const updateTx = db.transaction(() => {
-      clearListings.run(userId);
+      clearListings.run(userId, JSON.stringify([...listingMap.keys()]));
       for (const [releaseId, listing] of listingMap) {
-        updateStmt.run(listing.status, listing.price, listing.currency, listing.priceEur, userId, releaseId);
+        updateStmt.run({ ...listing, userId, releaseId });
       }
     });
     updateTx();
@@ -462,6 +506,18 @@ async function warmupThumbnails(userId: number, run: UserJobScope) {
   });
 }
 
+// Discogs price and community facts belong to the edition. Only write
+// copies in this run's initial workset, and keep progress in copies.
+function groupCopies(rows: Pick<ReleaseRow, 'id' | 'release_id'>[]) {
+  const groups = new Map<number, number[]>();
+  for (const row of rows) {
+    const ids = groups.get(row.release_id);
+    if (ids) ids.push(row.id);
+    else groups.set(row.release_id, [row.id]);
+  }
+  return groups;
+}
+
 const updateEnrichedRelease = db.prepare(`
   UPDATE releases
   SET estimated_value = ?,
@@ -475,7 +531,8 @@ const updateEnrichedRelease = db.prepare(`
       community_rating_count = ?,
       num_for_sale = ?,
       synced_at = CURRENT_TIMESTAMP
-  WHERE id = ? AND user_id = ?
+  WHERE id IN (SELECT value FROM json_each(?)) AND user_id = ? AND release_id = ?
+    AND (${ENRICH_CONDITION})
 `);
 
 async function runEnrichAll({ userId, discogs, run }: RunInput) {
@@ -497,53 +554,51 @@ async function runEnrichAll({ userId, discogs, run }: RunInput) {
       enrichment: { status: 'running', pending: totalPending, current: 0, total: totalPending, message: syncT(locale, 'backend.sync.enrichProgress', { current: 0, total: totalPending }) }
     });
 
-    for (let offset = 0; offset < pendingRows.length && !run.stopped; offset += ENRICH_BATCH_SIZE) {
-      const rows = pendingRows.slice(offset, offset + ENRICH_BATCH_SIZE);
-      for (const row of rows) {
-        if (run.stopped) break;
+    for (const [releaseId, ids] of groupCopies(pendingRows)) {
+      if (run.stopped) break;
 
-        try {
-          const detail = record(await discogs.getRelease(row.release_id, { signal: run.signal }));
-          if (run.stopped) return;
-          const marketplace = await fetchMarketplaceValue(discogs, row.release_id, DEFAULT_CURRENCY, { signal: run.signal });
-          if (run.stopped) return;
-
-          const estimatedValue = marketplace.marketplaceStatus === MARKETPLACE_STATUS.PRICED
-            ? marketplace.estimatedValue
-            : null;
-
-          const community = buildCommunityUpdate(detail);
-          updateEnrichedRelease.run(
-            estimatedValue,
-            marketplace.marketplaceStatus,
-            detail?.country || null,
-            stringifyJson(detail?.tracklist || []),
-            community.master_id,
-            community.community_have,
-            community.community_want,
-            community.community_rating,
-            community.community_rating_count,
-            community.num_for_sale,
-            row.id,
-            userId
-          );
-        } catch (error) {
-          console.log('[enrich] error:', row.release_id, errorMessage(error));
-        }
-
+      try {
+        const detail = record(await discogs.getRelease(releaseId, { signal: run.signal }));
         if (run.stopped) return;
-        processed += 1;
-        const remaining = totalPending - processed;
-        setSyncState(userId, {
-          enrichment: {
-            status: 'running',
-            pending: remaining,
-            current: processed,
-            total: totalPending,
-            message: syncT(locale, 'backend.sync.enrichProgress', { current: processed, total: totalPending })
-          }
-        });
+        const marketplace = await fetchMarketplaceValue(discogs, releaseId, DEFAULT_CURRENCY, { signal: run.signal });
+        if (run.stopped) return;
+
+        const estimatedValue = marketplace.marketplaceStatus === MARKETPLACE_STATUS.PRICED
+          ? marketplace.estimatedValue
+          : null;
+
+        const community = buildCommunityUpdate(detail);
+        updateEnrichedRelease.run(
+          estimatedValue,
+          marketplace.marketplaceStatus,
+          detail?.country || null,
+          stringifyJson(detail?.tracklist || []),
+          community.master_id,
+          community.community_have,
+          community.community_want,
+          community.community_rating,
+          community.community_rating_count,
+          community.num_for_sale,
+          JSON.stringify(ids),
+          userId,
+          releaseId
+        );
+      } catch (error) {
+        console.log('[enrich] error:', releaseId, errorMessage(error));
       }
+
+      if (run.stopped) return;
+      processed += ids.length;
+      const remaining = totalPending - processed;
+      setSyncState(userId, {
+        enrichment: {
+          status: 'running',
+          pending: remaining,
+          current: processed,
+          total: totalPending,
+          message: syncT(locale, 'backend.sync.enrichProgress', { current: processed, total: totalPending })
+        }
+      });
     }
 
     // A newer run owns the status once this one has been stopped and replaced.
@@ -584,7 +639,8 @@ const updateCommunity = db.prepare(`
       community_rating_count = ?,
       num_for_sale = ?,
       country = COALESCE(?, country)
-  WHERE id = ? AND user_id = ?
+  WHERE id IN (SELECT value FROM json_each(?)) AND user_id = ? AND release_id = ?
+    AND community_have IS NULL
 `);
 
 function getCommunityState(userId: number) {
@@ -597,11 +653,11 @@ async function runCommunityRefresh({ userId, discogs, run }: RunInput) {
   setSyncState(userId, { community: { status: 'running', current: 0, total: rows.length } });
 
   try {
-    for (const row of rows) {
+    for (const [releaseId, ids] of groupCopies(rows)) {
       if (run.stopped) break;
 
       try {
-        const detail = record(await discogs.getRelease(row.release_id, { signal: run.signal }));
+        const detail = record(await discogs.getRelease(releaseId, { signal: run.signal }));
         if (run.stopped) return;
         const community = buildCommunityUpdate(detail);
         updateCommunity.run(
@@ -613,15 +669,16 @@ async function runCommunityRefresh({ userId, discogs, run }: RunInput) {
           community.community_rating_count,
           community.num_for_sale,
           detail?.country || null,
-          row.id,
-          userId
+          JSON.stringify(ids),
+          userId,
+          releaseId
         );
       } catch (error) {
-        console.log('[community] error:', row.release_id, errorMessage(error));
+        console.log('[community] error:', releaseId, errorMessage(error));
       }
 
       if (run.stopped) return;
-      processed += 1;
+      processed += ids.length;
       setSyncState(userId, { community: { status: 'running', current: processed, total: rows.length } });
     }
 

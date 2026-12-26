@@ -21,3 +21,27 @@ export async function withCollectionWriter<T>(
     if (lanes.get(key) === tail) lanes.delete(key);
   }
 }
+
+// A page downloaded early in a long sync can predate an accepted edit. Keep
+// just those fields until the validated snapshot is applied, scoped to this run.
+export type SnapshotEdits = Map<number, Map<number | 'folder', string | number>>;
+const downloading = new Map<number, SnapshotEdits>();
+
+export function watchCollectionWrites(userId: number) {
+  const edits: SnapshotEdits = new Map();
+  downloading.set(userId, edits);
+  return {
+    edits,
+    close() {
+      if (downloading.get(userId) === edits) downloading.delete(userId);
+    },
+  };
+}
+
+export function recordAcceptedWrite(userId: number, instanceId: number, field: number | 'folder', value: string | number) {
+  const edits = downloading.get(userId);
+  if (!edits) return;
+  const fields = edits.get(instanceId) ?? new Map<number | 'folder', string | number>();
+  fields.set(field, value);
+  edits.set(instanceId, fields);
+}

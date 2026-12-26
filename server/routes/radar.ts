@@ -200,13 +200,16 @@ function serializeRadarRelease(
   };
 }
 
-async function serializeRadar(userId: number, displayCurrency = getDisplayCurrency(userId)): Promise<RadarResponse> {
-  const radar = getRadarForUser(userId);
+async function serializeRadar(
+  userId: number, displayCurrency = getDisplayCurrency(userId), query?: Parameters<typeof getRadarForUser>[1],
+): Promise<RadarResponse> {
+  const radar = getRadarForUser(userId, query);
   const rates = await getDisplayRates(displayCurrency);
 
   return normalizeRadarResponse({
     items: radar.items.map((item) => serializeRadarRelease(item, displayCurrency, rates)),
     summary: radar.summary,
+    pagination: radar.pagination,
   });
 }
 
@@ -215,7 +218,7 @@ async function serializeRadarReleaseById(
   radarId: number,
   displayCurrency = getDisplayCurrency(userId),
 ): Promise<RadarRelease | null> {
-  const radar = await serializeRadar(userId, displayCurrency);
+  const radar = await serializeRadar(userId, displayCurrency, radarId);
   return radar.items.find((item) => item.id === radarId) ?? null;
 }
 
@@ -274,7 +277,8 @@ router.get('/', async (req, res) => {
       return res.status(401).json({ error: req.t('backend.auth.required') });
     }
 
-    res.json(await serializeRadar(userId));
+    const paged = req.query.page !== undefined || req.query.limit !== undefined;
+    res.json(await serializeRadar(userId, undefined, paged ? req.query : undefined));
   } catch (error) {
     res.status(500).json({ error: error instanceof Error ? error.message : req.t('backend.server.internal') });
   }
@@ -300,7 +304,7 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Radar release not found' });
     }
 
-    return res.json(await serializeRadar(userId));
+    return res.json(await serializeRadar(userId, undefined, req.query.item === '1' ? radarId : undefined));
   } catch (error) {
     return res.status(400).json({ error: error instanceof Error ? error.message : 'Radar update failed' });
   }

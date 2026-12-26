@@ -65,6 +65,9 @@ function getRequiredCurrencies(extraCurrencies: unknown[]): string[] {
 }
 
 export async function getExchangeSnapshot(extraCurrencies: unknown[] = []): Promise<ExchangeSnapshot> {
+  if (extraCurrencies.length && extraCurrencies.every(value => normalizeRateCurrency(value) === DEFAULT_CURRENCY)) {
+    return { rates: { EUR: 1 }, date: todayIsoDate(), fetchedAt: Date.now() };
+  }
   const requiredCurrencies = getRequiredCurrencies(extraCurrencies);
   const snapshot = cachedSnapshot;
   const hasRequiredRates = (candidate: ExchangeSnapshot) => requiredCurrencies.every((currency) => candidate.rates[currency]);
@@ -175,7 +178,7 @@ export function convertAmountWithRates(
 }
 
 export async function convertAmount(amount: unknown, fromCurrency: unknown, toCurrency: unknown): Promise<number | null> {
-  const snapshot = await getExchangeSnapshot();
+  const snapshot = await getExchangeSnapshot([fromCurrency, toCurrency]);
   return convertAmountWithRates(amount, fromCurrency, toCurrency, snapshot.rates);
 }
 
@@ -188,7 +191,7 @@ export async function convertReleasePrices<Release extends ReleasePriceFields>(
   display_currency: Currency;
 }> {
   const targetCurrency = normalizeCurrency(displayCurrency);
-  const snapshot = await getExchangeSnapshot();
+  const snapshot = await getExchangeSnapshot([targetCurrency]);
 
   return {
     ...release,
