@@ -333,6 +333,24 @@ describe('Collection page', () => {
     expect(print.search).toContain('sortBy=community_have');
   });
 
+  it('accepts a unique name without diacritics and does not guess between similar artists', async () => {
+    const first = createCollectionResponse('Personal copy', 1, 'EUR');
+    first.filters.artists = [...Array.from({ length: 700 }, (_, i) => 'Artist ' + i), 'Björk', 'Ángel', 'Àngel'];
+    getCollection.mockResolvedValue(first);
+    const rendered = await renderCollection();
+    await act(async () => { rendered.querySelector<HTMLButtonElement>('[aria-controls="collection-filters"]')!.click(); });
+    const input = rendered.querySelector<HTMLInputElement>('input[name="artist"]')!;
+    const enter = () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await act(async () => { typeSearch(input, 'angel'); });
+    expect(rendered.querySelectorAll('datalist option').length).toBe(2);
+    await act(async () => { enter(); });
+    expect(getCollection).toHaveBeenCalledTimes(1);
+    await act(async () => { typeSearch(input, 'BJORK'); });
+    await act(async () => { enter(); });
+    expect(getCollection.mock.calls[1][0]).toMatchObject({ artist: 'Björk' });
+    expect(input.value).toBe('Björk');
+  });
+
   it('debounces a search, retains a newly applied filter and aborts the previous request', async () => {
     vi.useFakeTimers();
     try {

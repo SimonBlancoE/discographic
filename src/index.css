@@ -87,7 +87,6 @@
 
   body {
     margin: 0;
-    min-width: 320px;
     font-family: 'Outfit', sans-serif;
     background: var(--bg-main);
     background-attachment: fixed;
@@ -169,6 +168,17 @@
     border-bottom: 1px solid var(--line-soft);
     background: rgba(12, 12, 11, 0.9);
     backdrop-filter: blur(14px);
+  }
+
+  @media (max-width: 380px) {
+    .app-topbar {
+      gap: 0.5rem;
+      padding-inline: 0.75rem;
+    }
+
+    .app-topbar .brand-lockup {
+      gap: 0.5rem;
+    }
   }
 
   .app-tabbar {
@@ -455,6 +465,19 @@
   .segmented button[aria-pressed='true'] {
     background: rgba(255, 255, 255, 0.09);
     color: #fff;
+  }
+
+  .release-grid {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 156px), 1fr));
+  }
+
+  @media (min-width: 640px) {
+    .release-grid {
+      gap: 1rem;
+      grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+    }
   }
 
   .release-card {

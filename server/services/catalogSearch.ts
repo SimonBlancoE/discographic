@@ -1,9 +1,6 @@
+import { foldSearchText } from '../../shared/collectionFilters.js';
 import type Database from 'better-sqlite3';
 import { parseJsonArray } from './jsonStorage.js';
-
-function fold(value: string) {
-  return value.toLowerCase().normalize('NFD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC').replace(/\s+/g, ' ').trim();
-}
 
 // Only index visible text and catalogue numbers, never JSON keys or resource URLs.
 export function catalogText(artist: unknown, title: unknown, labels: unknown): string {
@@ -15,7 +12,7 @@ export function catalogText(artist: unknown, title: unknown, labels: unknown): s
       values.push(name, catno);
     }
   }
-  return fold(values.filter(value => typeof value === 'string').join(' '));
+  return foldSearchText(values.filter(value => typeof value === 'string').join(' '));
 }
 
 export function migrateCatalogSearch(db: Database.Database) {
@@ -43,7 +40,7 @@ export function catalogSearch(search: string, source: 'collection' | 'radar') {
   const column = source === 'collection'
     ? 'COALESCE(search_text, catalog_text(artist, title, labels))'
     : "catalog_text(artist, title, NULL) || ' ' || catalog_text(local_note, '', NULL)";
-  const words = fold(search).split(' ').filter(Boolean);
+  const words = foldSearchText(search).split(' ').filter(Boolean);
   // Bound SQL expression depth even for a pasted paragraph.
   if (words.length > 16) words.push(words.splice(15).join(' '));
   for (const word of words) {

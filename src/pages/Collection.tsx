@@ -483,7 +483,7 @@ function Collection() {
             {t('collection.filtersTitle')}
             {activeFilterCount ? <span className="rounded-full bg-brand-400 px-1.5 text-xs font-medium text-slate-950">{activeFilterCount}</span> : null}
           </button>
-          <label className="flex min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-sm max-sm:flex-1">
+          <label className="flex min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-1.5 py-2 text-sm max-sm:flex-1 sm:px-3">
             <span className="sr-only">{t('collection.sortBy')}</span>
             <select
               value={sortBy}
@@ -604,7 +604,7 @@ function Collection() {
       )}
       {/* The skeleton is for the first load only; later loads keep the current results visible. */}
       {loading && !hasLoaded ? (
-        <CollectionSkeleton />
+        <CollectionSkeleton table={viewMode === 'table'} />
       ) : loadError && !loading ? (
         <LoadErrorPanel message={t('collection.loadError', { error: loadError })} onRetry={reload} />
       ) : !payload.releases.length ? (

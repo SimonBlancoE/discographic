@@ -23,12 +23,12 @@ export function DashboardSkeleton() {
         </div>
       </section>
 
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, index) => (
-          <div key={index} className="glass-panel space-y-4 p-5">
-            <SkeletonBlock className="h-4 w-28" />
-            <SkeletonBlock className="h-10 w-32" />
-            <SkeletonBlock className="h-16 w-full rounded-2xl" />
+          <div key={index} className="glass-panel min-w-0 space-y-4 p-4">
+            <SkeletonBlock className="h-4 w-3/4" />
+            <SkeletonBlock className="h-10 w-full" />
+            <SkeletonBlock className="h-6 w-full rounded-2xl" />
           </div>
         ))}
       </section>
@@ -46,35 +46,32 @@ export function DashboardSkeleton() {
   );
 }
 
-export function CollectionSkeleton() {
-  return (
-    <div className="space-y-6">
-      <div className="glass-panel space-y-4 p-5">
-        <SkeletonBlock className="h-5 w-28" />
-        <SkeletonBlock className="h-10 w-72" />
-        <SkeletonBlock className="h-4 w-64" />
-      </div>
-
-      <div className="glass-panel grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-5">
-        {Array.from({ length: 5 }).map((_, index) => (
-          <div key={index} className="space-y-2">
-            <SkeletonBlock className="h-4 w-20" />
-            <SkeletonBlock className="h-12 w-full rounded-2xl" />
+export function CollectionSkeleton({ table = false }: { table?: boolean }) {
+  if (table) {
+    return (
+      <div aria-hidden="true" className="glass-panel divide-y divide-white/5 px-3">
+        {Array.from({ length: 8 }, (_, row) => (
+          <div key={row} className="grid grid-cols-[48px_1fr_1.5fr] items-center gap-4 py-2.5">
+            <SkeletonBlock className="size-12 rounded-xl" />
+            <SkeletonBlock className="h-4 w-2/3" />
+            <SkeletonBlock className="h-4 w-3/4" />
           </div>
         ))}
       </div>
-
-      <div className="glass-panel overflow-hidden p-4">
-        <div className="space-y-3">
-          {Array.from({ length: 8 }).map((_, row) => (
-            <div key={row} className="grid grid-cols-[72px_1.2fr_1.4fr_90px_1fr_1fr_1fr_150px_220px_100px] gap-3 rounded-2xl border border-white/5 px-3 py-3">
-              {Array.from({ length: 10 }).map((_, col) => (
-                <SkeletonBlock key={col} className={`${col === 0 ? 'h-16 w-16 rounded-2xl' : 'h-5 w-full self-center'}`} />
-              ))}
-            </div>
-          ))}
+    );
+  }
+  return (
+    <div aria-hidden="true" className="release-grid">
+      {Array.from({ length: 8 }, (_, card) => (
+        <div key={card} className="release-card">
+          <SkeletonBlock className="aspect-square w-full rounded-none" />
+          <div className="space-y-3 p-3">
+            <SkeletonBlock className="h-4 w-4/5" />
+            <SkeletonBlock className="h-3 w-1/2" />
+            <SkeletonBlock className="h-8 w-full rounded-lg" />
+          </div>
         </div>
-      </div>
+      ))}
     </div>
   );
 }

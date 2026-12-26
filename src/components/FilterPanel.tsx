@@ -1,6 +1,6 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useI18n } from '../lib/I18nContext';
-import { UNGRADED_CONDITION, type CollectionFilters } from '../../shared/collectionFilters.js';
+import { foldSearchText, UNGRADED_CONDITION, type CollectionFilters } from '../../shared/collectionFilters.js';
 import type { CollectionFilterOptions, FilterKey } from '../lib/types';
 
 type FilterItem = {
@@ -18,14 +18,16 @@ function NameFilter({ name, value, names, onChange }: { name: 'artist' | 'label'
   const id = useId();
   const [draft, setDraft] = useState(value);
   useEffect(() => { setDraft(value); }, [value]);
-  const query = draft.trim().toLowerCase();
-  const matches = !query || draft === value ? names : names.filter(name => name.toLowerCase().includes(query));
+  const folded = useMemo(() => names.map(foldSearchText), [names]);
+  const query = foldSearchText(draft);
+  const matches = !query || draft === value ? names : names.filter((_, index) => folded[index].includes(query));
 
   // Native completion keeps the keyboard and mobile picker. Only mount a
   // short list, even when thousands of different names are available.
-  function commit(text: string) {
-    const exact = names.find(name => name === text) ?? names.find(name => name.toLowerCase() === text.trim().toLowerCase());
-    const next = text.trim() ? exact ?? value : '';
+  function commit() {
+    if (draft === value) return;
+    const exact = names.filter((_, index) => folded[index] === query);
+    const next = !query ? '' : exact.includes(draft) ? draft : exact.length === 1 ? exact[0] : value;
     setDraft(next);
     if (next !== value) onChange(next);
   }
@@ -39,10 +41,11 @@ function NameFilter({ name, value, names, onChange }: { name: 'artist' | 'label'
           if ((!text || names.includes(text)) && text !== value) onChange(text);
         }}
         onKeyDown={event => {
-          if (event.key === 'Enter') commit(draft);
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter') commit();
           if (event.key === 'Escape') setDraft(value);
         }}
-        onBlur={() => commit(draft)}
+        onBlur={commit}
         className={`field-input min-w-0 normal-case tracking-normal ${value ? 'border-brand-300/50' : ''}`}
       />
       <datalist id={id}>{matches.slice(0, 60).map(label => <option key={label} value={label} />)}</datalist>

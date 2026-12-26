@@ -14,8 +14,15 @@ export function usePopover() {
     if (!buttonRef.current || !panelRef.current) return;
     const rect = buttonRef.current.getBoundingClientRect();
     const panel = panelRef.current;
-    panel.style.top = `${rect.bottom + 8}px`;
-    panel.style.left = `${Math.max(8, Math.min(rect.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 8))}px`;
+    const { clientHeight, clientWidth } = document.documentElement;
+    // Keep the entire column selector reachable in short and landscape windows.
+    panel.style.maxHeight = `${clientHeight - 16}px`;
+    panel.style.overflowY = 'auto';
+    const below = rect.bottom + 8;
+    const above = rect.top - panel.offsetHeight - 8;
+    const bottomLimit = clientHeight - panel.offsetHeight - 8;
+    panel.style.top = `${Math.max(8, below > bottomLimit && above >= 8 ? above : Math.min(below, bottomLimit))}px`;
+    panel.style.left = `${Math.max(8, Math.min(rect.right - panel.offsetWidth, clientWidth - panel.offsetWidth - 8))}px`;
   }, []);
 
   const close = useCallback((restoreFocus = false) => {

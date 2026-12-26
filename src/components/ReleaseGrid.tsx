@@ -55,7 +55,7 @@ const ReleaseCard = memo(function ReleaseCard({ release, currency, onUpdate }: O
 
 function ReleaseGrid({ releases, currency, onUpdate }: GridProps) {
   return (
-    <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,156px),1fr))] sm:gap-4 sm:[grid-template-columns:repeat(auto-fill,minmax(184px,1fr))]">
+    <div className="release-grid">
       {releases.map(release => (
         <ReleaseCard key={release.id} release={release} currency={currency} onUpdate={onUpdate} />
       ))}

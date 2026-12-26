@@ -21,6 +21,11 @@ type FilterLookup = { get: (key: string) => unknown };
 type FilterRecord = Partial<Record<CollectionFilterKey, unknown>>;
 type CollectionFilterSource = FilterLookup | FilterRecord | null | undefined;
 
+// Use the same Latin accent handling for search and exact artist/label suggestions.
+export function foldSearchText(value: string) {
+  return value.toLowerCase().normalize('NFD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC').replace(/\s+/g, ' ').trim();
+}
+
 function hasFilterLookup(source: CollectionFilterSource): source is FilterLookup {
   return Boolean(source) && typeof (source as FilterLookup).get === 'function';
 }

@@ -21,7 +21,7 @@ const Setup = lazy(() => import('./pages/Setup'));
 function AppLoading() {
   const { t } = useI18n();
 
-  return <div className="mx-auto flex min-h-screen max-w-3xl items-center justify-center px-4 text-slate-300">{t('app.loading')}</div>;
+  return <div role="status" className="mx-auto flex min-h-screen max-w-3xl items-center justify-center px-4 text-slate-300">{t('app.loading')}</div>;
 }
 
 function AppLayoutFrame() {
@@ -98,7 +98,7 @@ function AppLayoutFrame() {
       <header className="app-topbar">
         <Link to="/" className="brand-lockup brand-lockup--compact">
           <VinylBadge genres={badgeGenres} />
-          <span className="font-display text-xl font-semibold tracking-wide text-white">{t('app.name')}</span>
+          <span className="font-display text-lg font-semibold tracking-wide text-white min-[380px]:text-xl">{t('app.name')}</span>
         </Link>
         <div className="flex items-center gap-2">
           <select
