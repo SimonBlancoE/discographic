@@ -87,7 +87,7 @@ function WelcomePanel({ stats }: { stats: DashboardStats }) {
   const covers = stats.recentCoverIds;
   const last = stats.lastSync;
   const syncLabel = !last ? t('dashboard.syncMissing')
-    : last.status === 'running' ? t('sync.running')
+    : last.status === 'running' ? t('dashboard.syncStarted', { date: formatDate(last.started_at) })
     : t(last.status === 'completed' ? 'dashboard.lastSync' : 'dashboard.syncInterrupted',
       { date: formatDate(last.finished_at || last.started_at) });
 

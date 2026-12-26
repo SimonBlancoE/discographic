@@ -299,22 +299,12 @@ async function runSync({ userId, logId, discogs, locale, run }: RunInput & { log
   db.prepare('UPDATE sync_log SET records_synced = ? WHERE id = ? AND user_id = ?')
     .run(totalSynced, logId, userId);
 
-  const pending = db.prepare<unknown[], { count: number }>(
-    `SELECT COUNT(*) AS count FROM releases WHERE user_id = ? AND (${ENRICH_CONDITION})`
-  ).get(userId)!.count;
-
   setSyncState(userId, {
     phase: 'inventory',
     current: totalSynced,
     total: totalSynced,
     recordsSynced: totalSynced,
     message: syncT(locale, 'backend.sync.inventoryPreparing'),
-    enrichment: {
-      pending,
-      message: pending
-        ? syncT(locale, 'backend.sync.pending', { count: pending })
-        : syncT(locale, 'backend.sync.completeSet')
-    },
     inventory: { status: 'running', message: syncT(locale, 'backend.sync.inventoryPreparing') }
   });
 
@@ -719,7 +709,6 @@ router.post('/', async (req, res) => {
       startedAt: new Date().toISOString(),
       finishedAt: null,
       recordsSynced: 0,
-      enrichment: null,
       thumbnails: null,
       inventory: null
     });
@@ -827,9 +816,7 @@ router.post('/community/stop', (req, res) => {
 
 router.get('/status', (req, res) => {
   const state = getSyncState(req.session.userId!, req.locale);
-  const pending = db.prepare<unknown[], { count: number }>(
-    `SELECT COUNT(*) AS count FROM releases WHERE user_id = ? AND (${ENRICH_CONDITION})`
-  ).get(req.session.userId!)!.count;
+  const pending = getPendingEnrichmentCount(db, req.session.userId!);
 
   res.json(normalizeSyncStatus({
     ...state,
@@ -837,6 +824,9 @@ router.get('/status', (req, res) => {
     ...(state.status === 'idle' ? { message: req.t('backend.sync.idle') } : {}),
     enrichment: {
       ...state.enrichment,
+      message: state.enrichment?.message ?? (pending
+        ? req.t('backend.sync.pending', { count: pending })
+        : req.t('backend.sync.completeSet')),
       pending
     },
     thumbnails: state.thumbnails,

@@ -238,6 +238,27 @@ it('cover download cannot recreate old account files after reset', async () => {
     expect(existsSync(join(dataDir, 'covers', String(userId), '11-wall.jpg'))).toBe(false);
   } finally { vi.stubGlobal('fetch', originalFetch); }
 });
+it('keeps ongoing price progress visible through a parallel collection refresh', async () => {
+  seed();
+  const detail = deferred<unknown>();
+  client.getRelease.mockReturnValueOnce(detail.promise);
+  client.getCollection.mockResolvedValueOnce({
+    pagination: { page: 1, per_page: 100, pages: 1, items: 1 },
+    releases: [{ ...want(101), instance_id: 1001, rating: 1, folder_id: 1 }],
+  });
+  await api('sync/enrich', {});
+  await until(() => client.getRelease.mock.calls.length > 0);
+  await api('sync', {});
+  await until(() => client.getInventory.mock.calls.length > 0);
+  try {
+    expect(await (await api('sync/status', undefined, 'GET')).json()).toMatchObject({
+      status: 'completed', enrichment: { status: 'running', total: 1 },
+    });
+  } finally {
+    await api('sync/enrich/stop', {});
+    detail.resolve({ country: 'UK', tracklist: [] });
+  }
+});
 it.each(['enrich', 'community'])('stopping %s reports a terminal state immediately while upstream remains pending', async kind => {
   seed(); const held = deferred<unknown>(); client.getRelease.mockReturnValue(held.promise);
   await api(`sync/${kind}`, {}); await until(() => client.getRelease.mock.calls.length > 0);
