@@ -246,7 +246,7 @@ function ReleaseDetail() {
           {coverSrc ? <div className="detail-backdrop" style={{ backgroundImage: `url(${coverSrc})` }} aria-hidden="true" /> : null}
           <div className="relative grid gap-6 p-5 sm:p-7 lg:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)]">
             <div className="mx-auto aspect-square w-full max-w-[300px] self-start overflow-hidden rounded-2xl border border-white/10 bg-slate-950/80 shadow-[0_30px_60px_rgba(0,0,0,0.5)]">
-              <CoverImage src={coverSrc} fallbackSrc={release.cover_url} alt={release.title} className="aspect-square h-full w-full object-cover" placeholderClassName="aspect-square w-full" />
+              <CoverImage data-export-cover src={coverSrc} fallbackSrc={release.cover_url} alt={release.title} className="aspect-square h-full w-full object-cover" placeholderClassName="aspect-square w-full" />
             </div>
 
             <div className="@container min-w-0">

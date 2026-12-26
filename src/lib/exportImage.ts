@@ -1,9 +1,4 @@
-import { toBlob } from 'html-to-image';
-
-type ExportOptions = {
-  quality?: number;
-  pixelRatio?: number;
-};
+import { toCanvas } from 'html-to-image';
 
 function buildProxyUrl(src: string): string {
   try {
@@ -36,57 +31,43 @@ async function exportFonts() {
   return files.reduce((result, file, index) => result.replace(file, embedded[index]), css);
 }
 
-async function prepareClone(node: HTMLElement): Promise<{ clone: HTMLElement; cleanup: () => void }> {
-  const wrapper = document.createElement('div');
-  wrapper.style.position = 'fixed';
-  wrapper.style.left = '-100000px';
-  wrapper.style.top = '0';
-  wrapper.style.width = `${node.getBoundingClientRect().width}px`;
-  wrapper.style.pointerEvents = 'none';
-  wrapper.style.opacity = '0';
-
-  const clone = node.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('[data-export-ignore]').forEach(element => element.remove());
-  wrapper.appendChild(clone);
-  document.body.appendChild(wrapper);
-
-  const images = Array.from(clone.querySelectorAll<HTMLImageElement>('img'));
-  await Promise.all(images.map((img) => new Promise<void>((resolve) => {
-    img.crossOrigin = 'anonymous';
-    const nextSrc = buildProxyUrl(img.currentSrc || img.src);
-    img.onload = () => resolve();
-    img.onerror = () => resolve();
-    img.src = nextSrc;
-    if (img.complete) resolve();
-  })));
-
-  return {
-    clone,
-    cleanup() {
-      wrapper.remove();
-    }
-  };
+function encodeCanvas(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg', quality?: number) {
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Canvas unavailable')), type, quality);
+  });
 }
 
-async function createBlob(node: HTMLElement, options: ExportOptions = {}): Promise<Blob> {
-  const prepared = await prepareClone(node);
+async function createBlob(node: HTMLElement): Promise<Blob> {
+  const cover = node.querySelector<HTMLImageElement>('img[data-export-cover]');
+  const frame = node.getBoundingClientRect();
+  const box = cover?.getBoundingClientRect();
+  const canvas = await toCanvas(node, {
+    fontEmbedCSS: await exportFonts().catch(() => ''),
+    filter: item => !(item instanceof Element && item.matches('[data-export-ignore], [data-export-cover]')),
+    pixelRatio: 2,
+    backgroundColor: '#0c0c0b',
+  });
 
-  try {
-    const blob = await toBlob(prepared.clone, {
-      fontEmbedCSS: await exportFonts().catch(() => ''),
-      pixelRatio: 2,
-      backgroundColor: '#0c0c0b',
-      ...options
-    });
-
-    if (!blob) {
-      throw new Error('No se pudo generar la imagen');
-    }
-
-    return blob;
-  } finally {
-    prepared.cleanup();
+  // WebKit can paint the SVG foreignObject before a nested image is ready.
+  // Draw the same square crop from a decoded, same-origin cover on every browser.
+  if (cover && box) {
+    const src = buildProxyUrl(cover.currentSrc || cover.src);
+    const image = src === cover.src ? cover : new Image();
+    if (image !== cover) image.src = src;
+    await image.decode();
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas unavailable');
+    const side = Math.min(image.naturalWidth, image.naturalHeight);
+    const x = box.left - frame.left;
+    const y = box.top - frame.top;
+    context.scale(canvas.width / frame.width, canvas.height / frame.height);
+    context.beginPath();
+    context.roundRect(x, y, box.width, box.height, 15);
+    context.clip();
+    context.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side,
+      x, y, box.width, box.height);
   }
+  return encodeCanvas(canvas, 'image/png');
 }
 
 function triggerDownload(href: string, filename: string): void {
@@ -134,9 +115,7 @@ export async function addPosterHeader(image: Blob, label: string, count: string,
     context.fillStyle = '#f6ecd8';
     context.font = `${font}px Outfit, sans-serif`;
     context.fillText(count, margin + bitmap.width, margin + font, bitmap.width * 0.38);
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('JPEG unavailable')), 'image/jpeg', quality);
-    });
+    return await encodeCanvas(canvas, 'image/jpeg', quality);
   } finally {
     bitmap.close();
   }
