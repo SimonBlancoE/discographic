@@ -110,6 +110,46 @@ describe('Database schema lifecycle', () => {
     expect(pendingImportCounts(db, 1)).toEqual({ pending: 0, pendingFailed: 0 });
   });
 
+  it('keeps sparse sync ids, active settings indexes and data intact on a current restart', () => {
+    runDatabaseSchemaLifecycle(db);
+    db.exec(`INSERT INTO users (id, username, password_hash, role) VALUES (9, 'last', 'hash', 'admin');
+      INSERT INTO sync_log (id, user_id, status) VALUES (42, 9, 'completed'), (66, 9, 'completed');
+      INSERT INTO settings VALUES (9, 'currency', 'EUR');
+      CREATE INDEX fixture_settings_key ON settings(key);
+      INSERT INTO releases (user_id, release_id, instance_id, title, artist, last_seen_sync_id, search_text)
+      VALUES (9, 123, 1234, 'Album', 'Artist', 42, 'artist album');`);
+    const changes = () => db.prepare('SELECT total_changes()').pluck().get();
+    const before = changes();
+    const schema = db.pragma('schema_version', { simple: true });
+    runDatabaseSchemaLifecycle(db);
+    expect(db.prepare('SELECT id FROM sync_log ORDER BY id').pluck().all()).toEqual([42, 66]);
+    expect(db.prepare('SELECT count(*) FROM releases r JOIN sync_log s ON r.last_seen_sync_id=s.id AND s.user_id=r.user_id')
+      .pluck().get()).toBe(1);
+    expect(db.prepare("SELECT 1 FROM sqlite_schema WHERE name='fixture_settings_key'").get()).toBeTruthy();
+    expect(db.pragma('schema_version', { simple: true })).toBe(schema);
+    expect(changes()).toBe(before);
+  });
+
+  it('allows the production copy upsert on earlier scoped databases missing the unique key', () => {
+    seedLegacy(true);
+    runDatabaseSchemaLifecycle(db);
+    const upsert = db.prepare(`INSERT INTO releases (user_id, release_id, instance_id, artist, title)
+      VALUES (7, 101, 1001, 'Same', 'New title')
+      ON CONFLICT(user_id, instance_id) DO UPDATE SET title=excluded.title`);
+    expect(upsert.run().changes).toBe(1);
+    expect(db.prepare('SELECT id, title FROM releases WHERE instance_id=1001').get()).toEqual({ id: 101, title: 'New title' });
+    expect(db.prepare('SELECT COUNT(*) FROM releases').pluck().get()).toBe(2);
+  });
+
+  it('backfills missing community fields without overwriting existing enrichment', () => {
+    seedLegacy(true);
+    db.exec('ALTER TABLE releases ADD COLUMN community_have INTEGER; UPDATE releases SET community_have = 77');
+    runDatabaseSchemaLifecycle(db);
+    expect(db.prepare('SELECT community_have, community_want FROM releases ORDER BY id').all()).toEqual([
+      { community_have: 77, community_want: 20 }, { community_have: 77, community_want: null },
+    ]);
+  });
+
   it('upgrades existing Radar columns while preserving stored decisions', () => {
     seedLegacy(true);
     db.exec(`CREATE TABLE radar_releases (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
@@ -143,7 +183,7 @@ describe('Database schema lifecycle', () => {
       return cleanupStoredNotes(openDb);
     } });
     expect(report.cleanedNoteRows).toBe(1);
-    expect(report.completedStages).toEqual(['base-tables', 'releases', 'sync-log', 'settings', 'user-role', 'auth-epoch', 'listing-columns', 'last-seen-sync', 'marketplace', 'community', 'collection-value', 'radar', 'pending-import-edits', 'catalog-search', 'indexes', 'collection-facet-revision', 'notes-cleanup']);
+    expect(report.completedStages).toEqual(['base-tables', 'releases', 'sync-log', 'settings', 'user-role', 'auth-epoch', 'listing-columns', 'last-seen-sync', 'marketplace', 'community', 'collection-value', 'radar', 'pending-import-edits', 'collection-facet-revision', 'catalog-search', 'indexes', 'notes-cleanup']);
     expect(pendingImportCounts(db, 7).pending).toBe(1);
   });
 
@@ -160,6 +200,27 @@ describe('Database schema lifecycle', () => {
     expect(db.prepare('SELECT * FROM releases ORDER BY id').all()).toEqual(rows);
     expect(columns('users')).not.toContain('auth_epoch');
     expect(runDatabaseSchemaLifecycle(db).cleanedNoteRows).toBe(1);
+  });
+
+  it.each(['settings', 'sync_log', 'releases'])('leaves both copies of %s intact when a legacy conversion is ambiguous', table => {
+    seedLegacy();
+    db.exec(`CREATE TABLE ${table}_v2 AS SELECT * FROM ${table} LIMIT 1`);
+    const original = db.prepare(`SELECT * FROM ${table}`).all();
+    const partial = db.prepare(`SELECT * FROM ${table}_v2`).all();
+    expect(() => runDatabaseSchemaLifecycle(db)).toThrow(`${table}_v2`);
+    expect(db.prepare(`SELECT * FROM ${table}`).all()).toEqual(original);
+    expect(db.prepare(`SELECT * FROM ${table}_v2`).all()).toEqual(partial);
+  });
+
+  it('upgrades a settings table with the foreign key but no scoped key for upserts', () => {
+    seedLegacy(true);
+    db.exec(`DROP TABLE settings;
+      CREATE TABLE settings (user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, key TEXT, value TEXT);
+      INSERT INTO settings VALUES (7, 'currency', 'USD')`);
+    runDatabaseSchemaLifecycle(db);
+    db.exec(`INSERT INTO settings VALUES (7, 'currency', 'EUR')
+      ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value`);
+    expect(db.prepare("SELECT value FROM settings WHERE user_id = 7").pluck().all()).toEqual(['EUR']);
   });
 
   it('propagates a SQLite migration failure and leaves the original legacy schema retryable', () => {
@@ -180,6 +241,7 @@ describe('Database schema lifecycle', () => {
     // Simulate the previous current schema without the new revision mechanism.
     db.exec(`DROP TRIGGER IF EXISTS collection_facets_insert;
       DROP TRIGGER IF EXISTS collection_facets_update;
+      DROP TRIGGER IF EXISTS collection_facets_metadata;
       DROP TRIGGER IF EXISTS collection_facets_delete;
       DROP TABLE IF EXISTS collection_facet_revision;`);
     runDatabaseSchemaLifecycle(db);

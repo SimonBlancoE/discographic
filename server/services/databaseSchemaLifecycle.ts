@@ -58,7 +58,40 @@ export function runDatabaseSchemaLifecycle(
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       );
+    `);
+  }
 
+  function hasScopedKey(table: 'releases' | 'settings', key: 'instance_id' | 'key') {
+    return Boolean(db.prepare(`
+      SELECT 1 FROM pragma_index_list(?) AS i
+      WHERE i."unique" = 1 AND i.partial = 0 AND
+        (SELECT group_concat(name) FROM pragma_index_info(i.name)) IN (?, ?)
+    `).get(table, `user_id,${key}`, `${key},user_id`));
+  }
+
+  // Never pick one half of an interrupted legacy migration over the other.
+  function needsCopy(table: 'releases' | 'sync_log' | 'settings') {
+    if (!db.prepare(`SELECT 1 FROM ${table}_v2 LIMIT 1`).get()) return true;
+    if (db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get()) {
+      throw new Error(`Both ${table} and ${table}_v2 contain data. Check the backup before retrying the upgrade.`);
+    }
+    return false;
+  }
+
+  function migrateReleases() {
+    if (hasColumn('releases', 'release_id')) {
+      if (!hasColumn('releases', 'user_id')) {
+        db.exec('ALTER TABLE releases ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
+      }
+      // Some early scoped schemas had both ids without the constraint needed
+      // by the collection upsert. Avoid a duplicate index on normal installs.
+      if (!hasScopedKey('releases', 'instance_id')) {
+        db.exec('CREATE UNIQUE INDEX idx_releases_user_instance ON releases(user_id, instance_id)');
+      }
+      return;
+    }
+
+    db.exec(`
       CREATE TABLE IF NOT EXISTS releases_v2 (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER,
@@ -90,49 +123,13 @@ export function runDatabaseSchemaLifecycle(
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
         UNIQUE(user_id, instance_id)
       );
-
-      CREATE TABLE IF NOT EXISTS sync_log_v2 (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id INTEGER,
-        started_at TEXT,
-        finished_at TEXT,
-        records_synced INTEGER,
-        status TEXT,
-        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-      );
-
-      CREATE TABLE IF NOT EXISTS settings_v2 (
-        user_id INTEGER,
-        key TEXT NOT NULL,
-        value TEXT,
-        PRIMARY KEY (user_id, key),
-        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-      );
     `);
-  }
-
-  function migrateReleases() {
-    const releaseColumns = getColumns('releases');
-    const v2Columns = getColumns('releases_v2');
-
-    if (tableExists('releases') && !v2Columns.length) {
-      throw new Error('Table releases_v2 was not created');
-    }
-
-    if (tableExists('releases') && releaseColumns.some((column) => column.name === 'release_id')) {
-      db.exec('DROP TABLE IF EXISTS releases_v2');
-      db.exec('ALTER TABLE releases RENAME TO releases_v2_current');
-      db.exec('ALTER TABLE releases_v2_current RENAME TO releases');
-      return;
-    }
-
     if (!tableExists('releases')) {
       db.exec('ALTER TABLE releases_v2 RENAME TO releases');
       return;
     }
 
-    const hasLegacyRows = db.prepare<[], { count: number }>('SELECT COUNT(*) AS count FROM releases_v2').get()!.count > 0;
-    if (!hasLegacyRows && releaseColumns.length) {
+    if (needsCopy('releases')) {
       db.exec(`
         INSERT INTO releases_v2 (
           user_id, release_id, instance_id, title, artist, year, genres, styles,
@@ -168,17 +165,35 @@ export function runDatabaseSchemaLifecycle(
     db.exec('ALTER TABLE releases_v2 RENAME TO releases');
   }
 
+  // Only legacy tables need replacing. Rebuilding current tables at every
+  // startup discarded indexes and renumbered sync ids referenced by copies.
+  function hasUserForeignKey(table: 'sync_log' | 'settings') {
+    return Boolean(db.prepare(`SELECT 1 FROM pragma_foreign_key_list(?)
+      WHERE "table" = 'users' AND "from" = 'user_id' AND on_delete = 'CASCADE'`).get(table));
+  }
+
   function migrateSyncLog() {
+    if (hasUserForeignKey('sync_log')) return;
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS sync_log_v2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER,
+        started_at TEXT,
+        finished_at TEXT,
+        records_synced INTEGER,
+        status TEXT,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+    `);
     if (!tableExists('sync_log')) {
       db.exec('ALTER TABLE sync_log_v2 RENAME TO sync_log');
       return;
     }
 
-    const hasLegacyRows = db.prepare<[], { count: number }>('SELECT COUNT(*) AS count FROM sync_log_v2').get()!.count > 0;
-    if (!hasLegacyRows) {
+    if (needsCopy('sync_log')) {
       db.exec(`
-        INSERT INTO sync_log_v2 (user_id, started_at, finished_at, records_synced, status)
-        SELECT ${hasColumn('sync_log', 'user_id') ? 'user_id' : 'NULL'}, started_at, finished_at, records_synced, status
+        INSERT INTO sync_log_v2 (id, user_id, started_at, finished_at, records_synced, status)
+        SELECT ${hasColumn('sync_log', 'id') ? 'id' : 'NULL'}, ${hasColumn('sync_log', 'user_id') ? 'user_id' : 'NULL'}, started_at, finished_at, records_synced, status
         FROM sync_log
       `);
     }
@@ -188,13 +203,22 @@ export function runDatabaseSchemaLifecycle(
   }
 
   function migrateSettings() {
+    if (hasUserForeignKey('settings') && hasScopedKey('settings', 'key')) return;
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS settings_v2 (
+        user_id INTEGER,
+        key TEXT NOT NULL,
+        value TEXT,
+        PRIMARY KEY (user_id, key),
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+    `);
     if (!tableExists('settings')) {
       db.exec('ALTER TABLE settings_v2 RENAME TO settings');
       return;
     }
 
-    const hasLegacyRows = db.prepare<[], { count: number }>('SELECT COUNT(*) AS count FROM settings_v2').get()!.count > 0;
-    if (!hasLegacyRows) {
+    if (needsCopy('settings')) {
       db.exec(`
         INSERT INTO settings_v2 (user_id, key, value)
         SELECT ${hasColumn('settings', 'user_id') ? 'user_id' : 'NULL'}, key, value
@@ -233,7 +257,7 @@ export function runDatabaseSchemaLifecycle(
     // First user is always admin
     const first = db.prepare<[], { id: number }>('SELECT id FROM users ORDER BY id ASC LIMIT 1').get();
     if (first) {
-      db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(first.id);
+      db.prepare("UPDATE users SET role = 'admin' WHERE id = ? AND role IS NOT 'admin'").run(first.id);
     }
   }
 
@@ -284,9 +308,9 @@ export function runDatabaseSchemaLifecycle(
     stage('collection-value', () => migrateCollectionValueSnapshots(db));
     stage('radar', () => migrateRadarStorage(db));
     stage('pending-import-edits', () => migratePendingImportEdits(db));
+    stage('collection-facet-revision', () => migrateCollectionFacetRevision(db));
     stage('catalog-search', () => migrateCatalogSearch(db));
     stage('indexes', () => createIndexes());
-    stage('collection-facet-revision', () => migrateCollectionFacetRevision(db));
     const cleanedNoteRows = (hooks.cleanupStoredNotes ?? cleanupStoredNotes)(db);
     completedStages.push('notes-cleanup');
     return { completedStages, cleanedNoteRows };

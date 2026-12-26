@@ -121,7 +121,7 @@ export function cleanupStoredNotes(db: Database.Database): number {
   const rows = db.prepare<[], NoteRow>(`
     SELECT id, notes
     FROM releases
-    WHERE notes IS NOT NULL AND notes != ''
+    WHERE notes IS NOT NULL AND notes NOT IN ('', '[]')
   `).all();
 
   if (!rows.length) {
