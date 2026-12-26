@@ -45,9 +45,15 @@ DISCOGRAPHIC_MEASURE=1 pnpm exec vitest run tests/large-collection.test.ts --rep
 
 The optional timings include local HTTP and JSON transfer. The simulated upstream skips network latency and rate-limit waits. [Deadline and rate-limit tests](tests/discogs-deadlines.test.ts) exercise the production limiter with a controlled clock. Compare the same fixture and query order on the same host, including whether the filter cache is warm.
 
+### Desktop release package
+
+On a Linux x64 build host with Docker Compose, Git, tar and zip, run `pnpm run package:desktop` after verification. The command packages **committed HEAD** and writes `Discographic.zip` and `Discographic.zip.sha256` in the repository root. It builds and tags the local image `discographic-desktop:<version>`. Keep the version in the desktop Compose file and guide links in sync with `package.json`.
+
+Test the extracted ZIP on a clean Docker installation. Confirm first-user setup on loopback, stop the app, move the folder and reopen it. The same account must still be there. For ARM64 the launcher builds from the included sources. Attach both files to the GitHub release for the exact commit used to build the ZIP.
+
 ## Documentation
 
-- `README.md` is the canonical README. Mirror any content change in `README.es.md` within the same PR.
+- `README.md` is the canonical README. Mirror any content change in `README.es.md` within the same PR. Keep [Getting started](docs/getting-started.md) and its [Spanish version](docs/getting-started.es.md) aligned.
 - README screenshots live in `docs/screenshots/` (`name.webp` in English, `name.es.webp` in Spanish).
 - Keep local agent runners, credentials, raw review reports and execution plans outside the published source tree. Public documentation should describe the product, its supported workflows and architectural decisions. Git and Docker exclusions protect local work artifacts from accidental publication.
 

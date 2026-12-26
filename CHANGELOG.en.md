@@ -9,10 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-**Release candidate 0.5.0-rc.1** · [Backup, upgrade and rollback](README.md#updating)
+## [0.5.0] - 2026-12-26
+
+[Download Discographic.zip](https://github.com/SimonBlancoE/discographic/releases/download/v0.5.0/Discographic.zip) · [Getting started](docs/getting-started.md) · [Backup, upgrade and rollback](docs/getting-started.md#updating)
 
 ### Added
 
+- **Start from the ZIP.** Docker launchers for Windows, macOS and Linux. The package includes an x64 image and builds on first use on ARM64. The launcher checks health before opening a browser and preserves data when the folder moves. The guide now includes setup screenshots.
 - **Collection and wall.** Case- and accent-insensitive search across multiple words, labels, catalog numbers or a release `#ID`. Filter by exact artist and stars, including unrated copies. Printing and exports use the same filters.
 - **Browsing.** Choose 20, 50 or 100 items per page, jump directly to a page and keep a stable order. Links carry filters, sort order and page. Returning from a detail page restores the scroll position.
 - **Ratings and statistics.** Set or clear stars from the grid, table or detail page. The dashboard shows the distribution and averages rated copies. Summary cards and charts open the matching records.
@@ -55,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Limited the Docker build context to required inputs and the final application's files to compiled code. Excluded local runtime data, caches and development backups from Git.
 - Removed the unreachable legacy Radar enrichment implementation, along with its exclusive state, contracts and tests. The active Wantlist update workflow is preserved.
 - Corrected Radar's domain documentation to describe its current Wantlist management and local preferences, without automatic price review.
+
+[0.5.0]: https://github.com/SimonBlancoE/discographic/compare/v0.4.1...v0.5.0
 
 ## [0.4.1] - 2026-09-30
 

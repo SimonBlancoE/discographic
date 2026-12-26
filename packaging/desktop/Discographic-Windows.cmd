@@ -33,7 +33,10 @@ set "address="
 for /f "delims=" %%i in ('%compose% port discographic 3800') do set "address=%%i"
 if not defined address goto failed
 echo Discographic  -  http://%address%
-start "" "http://%address%"
+start "" "http://%address%" || (
+  echo Open that address in your browser / Abre esa direccion en tu navegador.
+  pause
+)
 popd
 exit /b 0
 

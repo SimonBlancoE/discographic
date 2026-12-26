@@ -9,10 +9,13 @@ y este proyecto sigue [Versionado Semantico](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
-**Candidata 0.5.0-rc.1** · [Copia de seguridad, actualización y vuelta atrás](README.es.md#actualizar)
+## [0.5.0] - 2026-12-26
+
+[Descargar Discographic.zip](https://github.com/SimonBlancoE/discographic/releases/download/v0.5.0/Discographic.zip) · [Guía de inicio](docs/getting-started.es.md) · [Copia de seguridad, actualización y vuelta atrás](docs/getting-started.es.md#actualizar)
 
 ### Añadido
 
+- **Inicio desde el ZIP.** Lanzadores para Windows, macOS y Linux con Docker. Incluye la imagen para x64 y prepara la aplicación en el primer arranque en ARM64. Comprueba el servicio antes de abrir el navegador y conserva los datos aunque muevas la carpeta. La guía incluye capturas de la configuración inicial.
 - **Colección y mosaico.** Búsqueda sin distinguir mayúsculas ni tildes por varias palabras, sello, número de catálogo o `#ID` de edición. Filtros por artista exacto y por estrellas, incluida la opción «Sin valorar». Los filtros se aplican también al catálogo y las exportaciones.
 - **Exploración.** Páginas de 20, 50 o 100 elementos, salto directo y orden estable. La URL conserva filtros, orden y página. Al volver de una ficha se recupera la posición.
 - **Valoraciones y estadísticas.** Pon o quita estrellas desde las portadas, la tabla o la ficha. El Dashboard muestra la distribución y calcula la media de las copias valoradas. Los indicadores y gráficos llevan a los discos correspondientes.
@@ -55,6 +58,8 @@ y este proyecto sigue [Versionado Semantico](https://semver.org/lang/es/).
 - Limitado el contexto de Docker a los archivos necesarios para compilar y la aplicación de la imagen final al código compilado. Excluidos de Git los datos locales, cachés y backups de desarrollo.
 - Retirada la implementación antigua e inaccesible de enriquecimiento de Radar, junto con su estado, contratos y tests exclusivos. Se conserva el flujo activo de actualización de Wantlist.
 - Corregida la documentación de dominio de Radar para reflejar su función actual de gestor de Wantlist y preferencias locales, sin revisión automática de precios.
+
+[0.5.0]: https://github.com/SimonBlancoE/discographic/compare/v0.4.1...v0.5.0
 
 ## [0.4.1] - 2026-09-30
 
