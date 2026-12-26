@@ -1,7 +1,7 @@
 import { record } from '../discogsPagination.js';
 import express from 'express';
 import { normalizeAccountResponse } from '../../shared/contracts/account.js';
-import { clearUserCollectionData, getDiscogsAccount, getSettingForUser, setSettingForUser, upsertDiscogsAccount } from '../db.js';
+import db, { clearUserCollectionData, getDiscogsAccount, getSettingForUser, setSettingForUser, upsertDiscogsAccount } from '../db.js';
 import { USER_PREFERENCE_KEYS } from '../../shared/contracts/preferences.js';
 import { requireAuth } from '../middleware/auth.js';
 import { normalizeCurrency } from '../../shared/currency.js';
@@ -35,25 +35,30 @@ router.get('/', (req, res) => {
 
 router.put('/', (req, res) => {
   const body = record(req.body) ?? {};
-  const discogsUsername = String(body.discogsUsername || '').trim();
-  const discogsToken = String(body.discogsToken || '').trim();
+  const discogsUsername = typeof body.discogsUsername === 'string' ? body.discogsUsername.trim() : '';
+  const discogsToken = typeof body.discogsToken === 'string' ? body.discogsToken.trim() : '';
   const currentAccount = getDiscogsAccount(req.session.userId!);
 
   if (!discogsUsername) {
     return res.status(400).json({ error: req.t('backend.account.userRequired') });
   }
 
+  if ((!discogsToken && !currentAccount?.discogs_token)
+      || (body.discogsToken != null && typeof body.discogsToken !== 'string')) {
+    return res.status(400).json({ error: req.t('backend.account.tokenRequired') });
+  }
+
+  // Bootstrap assigns legacy copies to the first user before a Discogs account
+  // exists. Only switching an existing connection resets this user's data.
   const tokenChanged = Boolean(discogsToken) && discogsToken !== currentAccount?.discogs_token;
-  const shouldClearLocalData = !currentAccount || currentAccount.discogs_username !== discogsUsername || tokenChanged;
-  if (shouldClearLocalData) {
-    clearUserCollectionData(req.session.userId!);
-  }
-
-  if (body.currency) {
-    setSettingForUser(req.session.userId!, 'currency', normalizeCurrency(body.currency));
-  }
-
-  const account = upsertDiscogsAccount(req.session.userId!, discogsUsername, discogsToken || undefined);
+  const shouldClearLocalData = Boolean(currentAccount && (currentAccount.discogs_username !== discogsUsername || tokenChanged));
+  const userId = req.session.userId!;
+  const account = db.transaction(() => {
+    const saved = upsertDiscogsAccount(userId, discogsUsername, discogsToken || undefined);
+    if (shouldClearLocalData) clearUserCollectionData(userId);
+    if (body.currency) setSettingForUser(userId, 'currency', normalizeCurrency(body.currency));
+    return saved;
+  })();
   return res.json({
     ...serializeAccount(account, req.session.userId!),
     cacheReset: shouldClearLocalData,
@@ -64,7 +69,7 @@ router.put('/', (req, res) => {
 });
 
 router.post('/reset', (req, res) => {
-  clearUserCollectionData(req.session.userId!);
+  db.transaction(clearUserCollectionData)(req.session.userId!);
   return res.json({ ok: true, message: req.t('backend.account.reset') });
 });
 

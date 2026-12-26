@@ -101,6 +101,7 @@ describe('Settings page', () => {
   const originalConfirm = window.confirm;
 
   beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     authState.logout.mockReset();
     authState.refreshAccount.mockReset();
     authState.refreshAccount.mockResolvedValue(undefined);
@@ -146,6 +147,7 @@ describe('Settings page', () => {
     root = null;
     container?.remove();
     container = null;
+    vi.unstubAllGlobals();
   });
 
   it('refreshes account and dashboard state after saving a changed Discogs account', async () => {
@@ -154,7 +156,7 @@ describe('Settings page', () => {
     const accountForm = requireElement(usernameInput.closest('form'), 'account form');
 
     await act(async () => {
-      usernameInput.value = 'sonny';
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(usernameInput, 'sonny');
       usernameInput.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
@@ -164,9 +166,25 @@ describe('Settings page', () => {
       await Promise.resolve();
     });
 
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(updateAccount).toHaveBeenCalledWith({ discogsUsername: 'sonny', discogsToken: '' });
     expect(updateAccount).toHaveBeenCalledTimes(1);
     expect(authState.refreshAccount).toHaveBeenCalledTimes(1);
     expect(refreshDashboardStats).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the user cancel a credential change before resetting local decisions', async () => {
+    window.confirm = vi.fn(() => false);
+    const rendered = await renderSettings();
+    const input = getInputByLabel(rendered, 'settings.newTokenOptional');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'fixture');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => getButtonByText(rendered, 'settings.save').click());
+    expect(window.confirm).toHaveBeenCalledWith('settings.accountChangeConfirm');
+    expect(updateAccount).not.toHaveBeenCalled();
+    expect(input.value).toBe('fixture');
   });
 
   it('masks the Discogs token input', async () => {

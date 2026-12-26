@@ -12,7 +12,7 @@ const clearUserCollectionData = vi.hoisted(() => vi.fn());
 const setSettingForUser = vi.hoisted(() => vi.fn());
 const getDiscogsClientForUser = vi.hoisted(() => vi.fn());
 const getExchangeSnapshot = vi.hoisted(() => vi.fn());
-const mockDb = vi.hoisted(() => ({}));
+const mockDb = vi.hoisted(() => ({ transaction: (work: () => void) => work }));
 
 vi.mock('../server/db.js', () => ({
   default: mockDb,

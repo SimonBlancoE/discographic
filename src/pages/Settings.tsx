@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
 import { useDashboardStats } from '../lib/DashboardStatsContext';
@@ -7,7 +8,7 @@ import { useI18n } from '../lib/I18nContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { formatDate } from '../lib/format';
 import { useToast } from '../lib/ToastContext';
-import type { NormalizedUser } from '../../shared/contracts/account.js';
+import type { AccountResponse, NormalizedUser } from '../../shared/contracts/account.js';
 
 function AdminPanel() {
   const toast = useToast();
@@ -277,8 +278,9 @@ function Settings() {
   const { refresh: refreshDashboardStats } = useDashboardStats();
   const [discogsUsername, setDiscogsUsername] = useState('');
   const [newToken, setNewToken] = useState('');
-  const [tokenPreview, setTokenPreview] = useState<string | null>(null);
-  const [tokenConfigured, setTokenConfigured] = useState(false);
+  const [connection, setConnection] = useState<AccountResponse | null>(null);
+  const [showSync, setShowSync] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -287,21 +289,31 @@ function Settings() {
   }
 
   useEffect(() => {
-    api.getAccount().then((account) => {
-      setDiscogsUsername(account.discogsUsername || '');
-      setTokenPreview(account.tokenPreview);
-      setTokenConfigured(account.tokenConfigured);
-    }).catch((nextError) => setError(getErrorMessage(nextError, t('client.networkError'))));
-  }, []);
+    let active = true;
+    setError('');
+    api.getAccount().then(account => {
+      if (!active) return;
+      setDiscogsUsername(account.discogsUsername);
+      setConnection(account);
+    }).catch(nextError => {
+      if (active) setError(getErrorMessage(nextError, t('client.networkError')));
+    });
+    return () => { active = false; };
+  }, [attempt]);
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!connection || saving) return;
+    if (connection.tokenConfigured && (discogsUsername.trim() !== connection.discogsUsername || newToken.trim())
+        && !window.confirm(t('settings.accountChangeConfirm'))) return;
     setSaving(true);
+    setShowSync(false);
     setError('');
     try {
       const account = await api.updateAccount({ discogsUsername, discogsToken: newToken });
-      setTokenPreview(account.tokenPreview);
-      setTokenConfigured(account.tokenConfigured);
+      setShowSync(account.cacheReset || !connection.tokenConfigured);
+      setConnection(account);
+      setDiscogsUsername(account.discogsUsername);
       setNewToken('');
       await refreshAccountViews();
       toast.success(account.message || t('settings.saved'));
@@ -344,28 +356,36 @@ function Settings() {
 
         <label className="block space-y-2 text-sm text-slate-300">
           <span>{t('settings.discogsUser')}</span>
-          <input value={discogsUsername} onChange={(e) => setDiscogsUsername(e.target.value)} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
+          <input required disabled={!connection || saving} value={discogsUsername} onChange={(e) => setDiscogsUsername(e.target.value)} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
         </label>
 
         <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-slate-300">
-          {tokenConfigured ? t('settings.currentToken', { token: tokenPreview }) : t('settings.noToken')}
+          {connection?.tokenConfigured ? t('settings.currentToken', { token: connection.tokenPreview }) : (
+            <a className="text-brand-200 underline" href="https://www.discogs.com/settings/developers" target="_blank" rel="noreferrer">{t('settings.tokenLink')}</a>
+          )}
         </div>
 
         <label className="block space-y-2 text-sm text-slate-300">
-          <span>{tokenConfigured ? t('settings.newTokenOptional') : t('settings.discogsToken')}</span>
-          <input type="password" autoComplete="off" value={newToken} onChange={(e) => setNewToken(e.target.value)} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
+          <span>{connection?.tokenConfigured ? t('settings.newTokenOptional') : t('settings.discogsToken')}</span>
+          <input type="password" autoComplete="off" required={!connection?.tokenConfigured} disabled={!connection || saving} value={newToken} onChange={(e) => setNewToken(e.target.value)} className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 outline-hidden focus:border-brand-300" />
         </label>
 
-        {error && <div className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">{error}</div>}
+        {error && <div role="alert" className="rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100">
+          {error}
+          {!connection && <button className="ml-2 underline" type="button" onClick={() => setAttempt(key => key + 1)}>{t('app.errorRetry')}</button>}
+        </div>}
 
-        <button type="submit" disabled={saving} className="primary-button disabled:opacity-60">
-          {saving ? t('settings.saving') : t('settings.save')}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" disabled={!connection || saving} className="primary-button disabled:opacity-60">
+            {saving ? t('settings.saving') : t('settings.save')}
+          </button>
+          {showSync && <Link to="/" className="secondary-button">{t('settings.openSync')}</Link>}
+        </div>
       </form>
 
       <PasswordPanel />
 
-      <section className="glass-panel flex items-center justify-between gap-4 p-6">
+      <section className="glass-panel flex flex-wrap items-center justify-between gap-4 p-6 sm:flex-nowrap">
         <div>
           <h3 className="font-display text-2xl text-white">{t('settings.resetTitle')}</h3>
           <p className="mt-1 text-sm text-slate-400">{t('settings.resetSubtitle')}</p>
@@ -381,7 +401,7 @@ function Settings() {
 
       {isAdmin && <AdminPanel />}
 
-      <section className="glass-panel flex items-center justify-between gap-4 p-6">
+      <section className="glass-panel flex flex-wrap items-center justify-between gap-4 p-6 sm:flex-nowrap">
         <div>
           <h3 className="font-display text-2xl text-white">{t('settings.sessionTitle')}</h3>
           <p className="mt-1 text-sm text-slate-400">{t('settings.sessionSubtitle')}</p>

@@ -287,6 +287,34 @@ it.each(['enrich', 'community'])('old %s failure cannot finish a replacement job
   replacement.resolve({}); await settle();
 });
 
+it('retains the collection inherited at bootstrap when connecting Discogs for the first time', async () => {
+  db.prepare('DELETE FROM discogs_accounts WHERE user_id = ?').run(userId);
+  seed();
+  const invalid = await api('account', { discogsUsername: 'fixture' }, 'PUT');
+  expect(invalid.status).toBe(400);
+  const saved = await api('account', { discogsUsername: 'fixture', discogsToken: 'first-fixture' }, 'PUT');
+  expect(saved.status).toBe(200);
+  expect(await saved.json()).toMatchObject({ cacheReset: false, tokenConfigured: true });
+  expect(db.prepare('SELECT instance_id FROM releases WHERE user_id = ?').all(userId)).toEqual([{ instance_id: 1001 }]);
+});
+
+it('rolls back both account and collection changes if a database write interrupts the switch', async () => {
+  seed();
+  db.exec(`CREATE TEMP TRIGGER fail_account_switch BEFORE DELETE ON sync_log
+    BEGIN SELECT RAISE(ABORT, 'fixture interruption'); END`);
+  db.prepare("INSERT INTO sync_log(user_id, status) VALUES (?, 'completed')").run(userId);
+  try {
+    expect((await api('account', { discogsUsername: 'other', discogsToken: 'other-fixture' }, 'PUT')).status).toBe(500);
+    expect(db.prepare('SELECT discogs_username FROM discogs_accounts WHERE user_id = ?').get(userId))
+      .toEqual({ discogs_username: 'fixture' });
+    expect(db.prepare('SELECT instance_id FROM releases WHERE user_id = ?').all(userId)).toEqual([{ instance_id: 1001 }]);
+  } finally {
+    db.exec('DROP TRIGGER fail_account_switch');
+  }
+  expect((await api('account', { discogsUsername: 'other', discogsToken: 'other-fixture' }, 'PUT')).status).toBe(200);
+  expect(db.prepare('SELECT instance_id FROM releases WHERE user_id = ?').all(userId)).toEqual([]);
+});
+
 it.each(['account', 'account/reset'])('%s invalidates work through the actual account route', async path => {
   const held = deferred<unknown>(); client.getCustomFields.mockReturnValue(held.promise);
   await api('sync', {}); await until(() => client.getCustomFields.mock.calls.length > 0);
