@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useLayoutEffect } from 'react';
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router';
 import { useAuth } from './lib/AuthContext';
 import { DashboardStatsProvider, useDashboardStats } from './lib/DashboardStatsContext';
@@ -29,6 +29,10 @@ function AppLayoutFrame() {
   const { locale, setLocale, t } = useI18n();
   const { badgeGenres } = useDashboardStats();
   const location = useLocation();
+
+  useLayoutEffect(() => {
+    if (window.scrollY) window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [location.pathname]);
 
   if (location.pathname === '/collection/print') {
     return (

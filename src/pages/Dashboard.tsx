@@ -92,8 +92,8 @@ function WelcomePanel({ stats }: { stats: DashboardStats }) {
       { date: formatDate(last.finished_at || last.started_at) });
 
   return (
-    <section className="glass-panel @container relative overflow-hidden" aria-labelledby="welcome-title">
-      <div className={`grid items-center gap-6 p-5 sm:p-7 ${covers.length ? '@[40rem]:grid-cols-[minmax(0,1fr)_14rem]' : ''}`}>
+    <section className="glass-panel @container relative flex items-center overflow-hidden bg-[radial-gradient(ellipse_at_92%_35%,rgba(209,164,90,.105),transparent_65%)]" aria-labelledby="welcome-title">
+      <div className={`grid w-full items-center gap-6 p-5 sm:p-7 ${covers.length ? '@[40rem]:grid-cols-[minmax(0,1fr)_14rem]' : ''}`}>
       <div className="min-w-0">
         <p className="break-all text-sm text-slate-400">
           {t(greetingKey(), { name: user?.username || '' })}
@@ -134,9 +134,9 @@ function WelcomePanel({ stats }: { stats: DashboardStats }) {
 
 function StatCard({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
-    <div className="glass-panel stat-card @container min-w-0 p-4 sm:p-5">
+    <div className="glass-panel stat-card @container min-w-0 p-3 sm:p-5">
       <p className="text-xs uppercase tracking-[0.1em] wrap-anywhere text-slate-400">{label}</p>
-      <p className="mt-2 truncate font-display text-2xl text-white @[14rem]:text-3xl" title={value}>{value}</p>
+      <p className="mt-2 font-display text-lg leading-tight wrap-anywhere text-white @[9rem]:text-xl @[12rem]:text-2xl @[15rem]:text-3xl" title={value}>{value}</p>
       {detail ? <p className="mt-1 text-sm text-slate-400" title={detail}>{detail}</p> : null}
     </div>
   );
@@ -418,10 +418,10 @@ function Dashboard() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {milestoneLabel ? <ConfettiBurst label={milestoneLabel} onDone={() => setMilestoneLabel('')} /> : null}
 
-      <section className="grid items-start gap-6 xl:grid-cols-[1.4fr_0.9fr] [&>*]:min-w-0">
+      <section className="grid items-stretch gap-4 sm:gap-6 xl:grid-cols-[1.4fr_0.9fr] [&>*]:min-w-0">
         <WelcomePanel stats={stats} />
 
         <SyncButton onSyncComplete={() => { void refresh(); }} disabled={!discogsConfigured} />

@@ -33,9 +33,12 @@ type WallProps = {
 function CoverWall({ wall, filters, onChange, loading, error, onRetry }: WallProps) {
   const { t } = useI18n();
   const toast = useToast();
-  const [size, setSize] = useState(120);
+  const [size, setSize] = useState(() => {
+    const saved = Number(window.sessionStorage.getItem('wall-size'));
+    return saved >= 84 && saved <= 200 ? saved : 120;
+  });
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [showTitles, setShowTitles] = useState(false);
+  const [showTitles, setShowTitles] = useState(() => window.sessionStorage.getItem('wall-titles') === 'true');
   const [exportOpen, setExportOpen] = useState(false);
   const [exportQuality, setExportQuality] = useState<ExportQuality>('balanced');
   const [exporting, setExporting] = useState<'poster' | 'mat' | null>(null);
@@ -129,10 +132,16 @@ function CoverWall({ wall, filters, onChange, loading, error, onRetry }: WallPro
           </button>
           <label className="flex min-w-0 items-center gap-2 text-sm text-slate-300">
             {t('wall.size')}
-            <input type="range" min="84" max="200" value={size} onChange={event => setSize(Number(event.target.value))} className="w-24 accent-brand-400 sm:w-32" />
+            <input type="range" min="84" max="200" value={size} onChange={event => {
+              setSize(Number(event.target.value));
+              window.sessionStorage.setItem('wall-size', event.target.value);
+            }} className="w-24 accent-brand-400 sm:w-32" />
           </label>
           <label className="mr-2 flex items-center gap-2 py-1 text-sm text-slate-300">
-            <input type="checkbox" checked={showTitles} onChange={event => setShowTitles(event.target.checked)} className="size-4 accent-brand-400" />
+            <input type="checkbox" checked={showTitles} onChange={event => {
+              setShowTitles(event.target.checked);
+              window.sessionStorage.setItem('wall-titles', String(event.target.checked));
+            }} className="size-4 accent-brand-400" />
             {t('wall.showTitles')}
           </label>
         </div>

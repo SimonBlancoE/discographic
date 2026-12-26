@@ -56,18 +56,18 @@ export default function Pagination({ pagination, onChange, busy, compact }: Prop
         ) : null}
       </div>
       {totalPages > 1 ? (
-        <div className="flex max-w-full items-center gap-1">
-          <button type="button" className={`icon-button ${disabled}`} disabled={busy || page <= 1}
+        <div className="flex max-w-full flex-wrap items-center justify-center gap-1">
+          <button type="button" className={`icon-button max-[380px]:size-8 ${disabled}`} disabled={busy || page <= 1}
             aria-label={t('collection.first')} title={t('collection.first')} onClick={() => onChange(1, limit)}>
             <span aria-hidden="true" className="text-xl leading-none">«</span>
           </button>
-          <button type="button" className={`${compact ? 'icon-button' : 'secondary-button'} ${disabled}`}
+          <button type="button" className={`${compact ? 'icon-button' : 'secondary-button max-sm:p-2'} max-[380px]:size-8 ${disabled}`}
             disabled={busy || page <= 1} aria-label={t('collection.previous')} title={t('collection.previous')}
             onClick={() => onChange(page - 1, limit)}>
             <Icon name="chevronLeft" size={16} />
-            {!compact && <span>{t('collection.previous')}</span>}
+            {!compact && <span className="hidden sm:inline">{t('collection.previous')}</span>}
           </button>
-          {compact && <form className="flex items-center gap-1.5 px-1" noValidate onSubmit={event => {
+          {compact && <form className="flex items-center gap-1.5 sm:px-1" noValidate onSubmit={event => {
             event.preventDefault();
             const input = event.currentTarget.elements.namedItem('page') as HTMLInputElement;
             const requested = input.valueAsNumber;
@@ -75,7 +75,7 @@ export default function Pagination({ pagination, onChange, busy, compact }: Prop
             input.value = String(next);
             if (next !== page) onChange(next, limit);
           }}>
-            <input key={page} className="w-14 rounded-lg border border-white/15 bg-black/20 py-1.5 text-center text-slate-100 tabular-nums"
+            <input key={`${page}-${limit}-${totalPages}`} className="w-12 appearance-none rounded-lg sm:w-16 [&::-webkit-inner-spin-button]:appearance-none border border-white/15 bg-black/20 py-1.5 text-center text-slate-100 tabular-nums"
               aria-label={t('collection.jump')} title={pageLabel} disabled={busy} type="number" inputMode="numeric"
               name="page" min="1" max={totalPages} defaultValue={page} onFocus={event => event.target.select()} />
             <span className="tabular-nums">/ {totalPages}</span>
@@ -83,13 +83,13 @@ export default function Pagination({ pagination, onChange, busy, compact }: Prop
               {t('collection.jumpSubmit')}
             </button>
           </form>}
-          <button type="button" className={`${compact ? 'icon-button' : 'primary-button'} ${disabled}`}
+          <button type="button" className={`${compact ? 'icon-button' : 'primary-button max-sm:p-2'} max-[380px]:size-8 ${disabled}`}
             disabled={busy || page >= totalPages} aria-label={t('collection.next')} title={t('collection.next')}
             onClick={() => onChange(page + 1, limit)}>
-            {!compact && <span>{t('collection.next')}</span>}
+            {!compact && <span className="hidden sm:inline">{t('collection.next')}</span>}
             <Icon name="chevronRight" size={16} />
           </button>
-          <button type="button" className={`icon-button ${disabled}`} disabled={busy || page >= totalPages}
+          <button type="button" className={`icon-button max-[380px]:size-8 ${disabled}`} disabled={busy || page >= totalPages}
             aria-label={t('collection.last')} title={t('collection.last')} onClick={() => onChange(totalPages, limit)}>
             <span aria-hidden="true" className="text-xl leading-none">»</span>
           </button>

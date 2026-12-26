@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { messages } from '../shared/i18n.js';
+import { messages, translate } from '../shared/i18n.js';
 
 const { COLUMNS } = await import('../src/lib/columns.js') as {
   COLUMNS: Array<{
@@ -526,4 +526,13 @@ describe('i18n keys for import/media/client fallbacks', () => {
     expect(messages.es['dashboard.coverageSubtitle']).not.toMatch(/rehecho/i);
     expect(messages.en['dashboard.coverageSubtitle']).not.toMatch(/rebuilt/i);
   });
+});
+
+it('inflects single record, rating and filter totals in either language', () => {
+  expect(translate('es', 'collection.results', { count: '1' })).toBe('1 disco encontrado.');
+  expect(translate('en', 'collection.results', { count: 1 })).toBe('1 record found.');
+  expect(translate('es', 'collection.activeFilters', { count: 1 })).toBe('1 filtro activo.');
+  expect(translate('en', 'dashboard.ratingsSummary', { count: 1 })).toBe('1 rated copy');
+  expect(translate('es', 'collection.results', { count: 0 })).toBe('0 discos encontrados.');
+  expect(translate('en', 'radar.filterCount', { count: 1, total: 34 })).toBe('1 result out of 34');
 });

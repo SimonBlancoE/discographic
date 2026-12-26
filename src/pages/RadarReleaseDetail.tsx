@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
-import { Link, useBeforeUnload, useBlocker, useLocation, useParams } from 'react-router';
+import { Link, useBeforeUnload, useBlocker, useLocation, useNavigate, useParams } from 'react-router';
 import {
   type RadarCollectionMatch,
   type RadarMinimumCondition,
@@ -16,6 +16,7 @@ import {
   areRadarReleaseDraftsEqual,
   createRadarReleaseDraft,
   createRadarReleasePayload,
+  collectionMatchPath,
   getRadarCollectionMatchLabelKey,
   getRadarSourceOriginLabelKey,
   getRadarSourceStatusLabelKey,
@@ -31,7 +32,7 @@ function getCollectionLink(item: RadarRelease, collectionMatch: RadarCollectionM
 
   return (
     <Link
-      to={`/release/${collectionMatch.primary_release_id}`}
+      to={collectionMatchPath(item, collectionMatch)}
       data-radar-collection={String(item.id ?? item.release_id ?? 0)}
       className="inline-flex items-center text-sm text-brand-200 no-underline transition hover:text-brand-100"
     >
@@ -49,12 +50,17 @@ type RadarDetailFrameProps = {
 
 function RadarDetailFrame({ children, t }: RadarDetailFrameProps) {
   const { state } = useLocation();
-  const search = typeof state?.search === 'string' && state.search.startsWith('?') ? state.search : '';
+  const navigate = useNavigate();
+  const backClass = 'inline-flex items-center gap-2 text-sm text-brand-200 hover:text-brand-100';
   return (
     <section className="mx-auto max-w-5xl space-y-5 wrap-anywhere">
-      <Link to={`/radar${search}`} data-radar-detail-back="true" className="inline-flex items-center gap-2 text-sm text-brand-200 transition hover:text-brand-100">
-        {t('radar.detailBack')}
-      </Link>
+      {typeof state?.search === 'string' ? (
+        <button type="button" onClick={() => navigate(-1)} data-radar-detail-back="true" className={backClass}>
+          {t('radar.detailBack')}
+        </button>
+      ) : (
+        <Link to="/radar" data-radar-detail-back="true" className={backClass}>{t('radar.detailBack')}</Link>
+      )}
       {children}
     </section>
   );
@@ -271,59 +277,46 @@ function RadarReleaseDetail() {
   return (
     <RadarDetailFrame t={t}>
       <div className="glass-panel p-4 sm:p-6">
-        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+        <div className="flex items-start gap-4 sm:gap-6">
           <CoverImage src={release.cover_url} alt={release.title}
-            className="size-28 shrink-0 rounded-xl border border-white/10 object-cover sm:size-36" />
-          <div className="min-w-0 flex-1 space-y-3">
-            <div>
-              <h1 className="font-display text-2xl font-semibold text-white sm:text-3xl">{release.artist} - {release.title}</h1>
-              <p className="mt-2 text-sm text-slate-300">#{release.release_id}{release.year ? ` • ${release.year}` : ''}</p>
-            </div>
+            className="size-24 shrink-0 rounded-xl border border-white/10 object-cover sm:size-40" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <p className="text-xs tabular-nums text-slate-400">#{release.release_id}{release.year ? ` · ${release.year}` : ''}</p>
+            <h1 className="font-display text-xl font-semibold leading-tight text-white sm:text-3xl">{release.artist} - {release.title}</h1>
             {getCollectionLink(release, collectionMatch, t)}
-            <div className="flex flex-wrap gap-2">
-              {stateLabelKeys.map((labelKey) => (
-                <span
-                  key={labelKey}
-                  className="inline-flex items-center rounded-full border border-amber-300/25 bg-amber-950/35 px-3 py-1 text-xs uppercase tracking-[0.18em] text-amber-100"
-                >
-                  {t(labelKey)}
-                </span>
-              ))}
-            </div>
+            {stateLabelKeys.length > 0 && <div className="flex flex-wrap gap-2">
+              {stateLabelKeys.map(key => <span key={key} className="pill-tag text-brand-100">{t(key)}</span>)}
+            </div>}
+            <a href={`https://www.discogs.com/release/${release.release_id}`} target="_blank" rel="noreferrer"
+              data-radar-discogs={String(releaseKey)}
+              className="inline-flex py-1 text-sm text-brand-200 hover:text-brand-100">
+              {t('radar.openDiscogs')} <span aria-hidden="true" className="ml-1">↗</span>
+            </a>
           </div>
-          <a
-            href={`https://www.discogs.com/release/${release.release_id}`}
-            target="_blank"
-            rel="noreferrer"
-            data-radar-discogs={String(releaseKey)}
-            className="inline-flex items-center justify-center rounded-full border border-brand-200/40 px-4 py-2 text-sm text-brand-100 no-underline transition hover:border-brand-100 hover:text-white"
-          >
-            {t('radar.openDiscogs')}
-          </a>
         </div>
 
-        <div className="mt-6 grid gap-4 md:grid-cols-2">
-          <article className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-            <p className="text-xs uppercase tracking-[0.14em] text-slate-400">{t('radar.detailSourceOrigin')}</p>
-            <p className="mt-3 text-lg text-white">{t(getRadarSourceOriginLabelKey(release.source.origin))}</p>
-          </article>
-          <article className="rounded-2xl border border-white/10 bg-slate-950/40 p-4">
-            <p className="text-xs uppercase tracking-[0.14em] text-slate-400">{t('radar.detailSourceStatus')}</p>
-            <p className="mt-3 text-lg text-white">{t(getRadarSourceStatusLabelKey(release.source.status))}</p>
-          </article>
-        </div>
+        <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 border-t border-white/10 pt-3 text-sm">
+          <div className="flex gap-2">
+            <dt className="text-slate-400">{t('radar.detailSourceOrigin')}</dt>
+            <dd>{t(getRadarSourceOriginLabelKey(release.source.origin))}</dd>
+          </div>
+          <div className="flex gap-2">
+            <dt className="text-slate-400">{t('radar.detailSourceStatus')}</dt>
+            <dd>{t(getRadarSourceStatusLabelKey(release.source.status))}</dd>
+          </div>
+        </dl>
       </div>
 
       <fieldset disabled={saving} aria-busy={saving} className="glass-panel min-w-0 p-4 sm:p-6">
         <p className="mb-5 text-sm text-slate-400">{t('radar.detailLocal')}</p>
         <div className="grid gap-4 md:grid-cols-2">
-          <label className="space-y-2 text-sm text-slate-200">
+          <label className="flex min-w-0 flex-col gap-1.5 text-sm text-slate-200">
             <span>{t('radar.priority')}</span>
             <select
               name={`radar-priority-${releaseKey}`}
               value={draft.priority}
               onChange={(event) => updateDraft({ priority: event.target.value as RadarPriority })}
-              className="w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-3 text-white"
+              className="field-input min-w-0"
             >
               {RADAR_PRIORITY_OPTIONS.map((priority) => (
                 <option key={priority} value={priority}>
@@ -333,7 +326,7 @@ function RadarReleaseDetail() {
             </select>
           </label>
 
-          <label className="space-y-2 text-sm text-slate-200">
+          <label className="flex min-w-0 flex-col gap-1.5 text-sm text-slate-200">
             <span>{t('radar.targetPrice')} ({displayCurrency})</span>
             <input
               type="number"
@@ -348,18 +341,18 @@ function RadarReleaseDetail() {
                 setPriceInvalid(!target.validity.valid);
                 updateDraft({ targetPrice: target.value });
               }}
-              className="w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-3 text-white"
+              className="field-input min-w-0"
             />
             {priceInvalid && <span role="alert" className="block text-sm text-rose-200">{t('radar.priceInvalid')}</span>}
           </label>
 
-          <label className="space-y-2 text-sm text-slate-200">
+          <label className="flex min-w-0 flex-col gap-1.5 text-sm text-slate-200">
             <span>{t('radar.minimumCondition')}</span>
             <select
               name={`radar-minimum-condition-${releaseKey}`}
               value={draft.minimumCondition}
               onChange={(event) => updateDraft({ minimumCondition: event.target.value as RadarMinimumCondition | '' })}
-              className="w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-3 text-white"
+              className="field-input min-w-0"
             >
               <option value="">{t('radar.minimumCondition.none')}</option>
               {RADAR_MINIMUM_CONDITION_OPTIONS.map((condition) => (
@@ -371,7 +364,7 @@ function RadarReleaseDetail() {
             <p className="text-xs text-slate-400">{t('radar.minimumCondition.info')}</p>
           </label>
 
-          <label className="space-y-2 text-sm text-slate-200">
+          <label className="flex min-w-0 flex-col gap-1.5 text-sm text-slate-200">
             <span>{t('radar.note')}</span>
             <textarea
               name={`radar-note-${releaseKey}`}
@@ -381,14 +374,14 @@ function RadarReleaseDetail() {
                 updateDraft({ note: target.value });
               }}
               rows={4}
-              className="w-full rounded-2xl border border-white/10 bg-slate-900/80 px-4 py-3 text-white"
+              className="field-input min-w-0"
             />
           </label>
         </div>
 
         <div className="mt-4 flex flex-wrap gap-4 text-sm text-slate-200">
-          <label className="inline-flex items-center gap-2">
-            <input
+          <label className="inline-flex min-h-9 items-center gap-2">
+            <input className="size-4 accent-brand-400"
               type="checkbox"
               name={`radar-hidden-${releaseKey}`}
               checked={draft.hidden}
@@ -397,8 +390,8 @@ function RadarReleaseDetail() {
             <span>{t('radar.hidden')}</span>
           </label>
 
-          <label className="inline-flex items-center gap-2">
-            <input
+          <label className="inline-flex min-h-9 items-center gap-2">
+            <input className="size-4 accent-brand-400"
               type="checkbox"
               name={`radar-resolved-${releaseKey}`}
               checked={draft.resolved}

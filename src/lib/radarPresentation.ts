@@ -3,6 +3,7 @@ import {
   RADAR_PRIORITY,
   RADAR_SOURCE_ORIGIN,
   RADAR_SOURCE_STATUS,
+  type RadarCollectionMatch,
   type RadarLocalDecisionPayload,
   type RadarMinimumCondition,
   type RadarPriority,
@@ -77,6 +78,12 @@ export function areRadarReleaseDraftsEqual(left: RadarReleaseDraft, right: Radar
     && left.note === right.note
     && left.hidden === right.hidden
     && left.resolved === right.resolved;
+}
+
+export function collectionMatchPath(item: RadarRelease, match: RadarCollectionMatch) {
+  return match.copy_count > 1 && item.release_id
+    ? `/collection?${new URLSearchParams({ search: `#${item.release_id}` })}`
+    : `/release/${match.primary_release_id}`;
 }
 
 export function getRadarCollectionMatchLabelKey(copyCount: number): RadarCollectionMatchLabelKey {

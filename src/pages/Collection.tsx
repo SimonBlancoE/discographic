@@ -19,6 +19,7 @@ import { formatNumber } from '../lib/format';
 import { useI18n } from '../lib/I18nContext';
 import { useToast } from '../lib/ToastContext';
 import Pagination, { readPaging } from '../components/Pagination';
+import { useListPosition } from '../hooks/useListPosition';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { COLLECTION_FILTER_KEYS, createCollectionFilters, getActiveCollectionFilters, UNGRADED_CONDITION } from '../../shared/collectionFilters.js';
 import type { CollectionFilters } from '../../shared/collectionFilters.js';
@@ -123,6 +124,7 @@ function Collection() {
   const activeRequest = useRef<AbortController | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [payload, setPayload] = useState<CollectionPageResponse>({
     releases: [],
@@ -144,6 +146,7 @@ function Collection() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [hasLoaded, setHasLoaded] = useState(false);
+  useListPosition(hasLoaded && !loadError);
   const resultsRef = useRef<HTMLDivElement | null>(null);
   const previousPage = useRef(page);
   const [visibleColumns, setVisibleColumns] = useState<ColumnId[]>(DEFAULT_VISIBLE);
@@ -399,16 +402,22 @@ function Collection() {
   const resultCurrency = SUPPORTED_CURRENCIES.find(option => option === payload.displayCurrency) ?? displayCurrency;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 sm:space-y-5">
       <header className="page-header">
-        <div>
-          <p className="page-eyebrow">{t('collection.eyebrow')}</p>
-          <h1 className="page-title">{t('collection.title')}</h1>
-          <p className="mt-1.5 text-sm text-slate-400" role="status">
-            {loading ? t('collection.loadingResults') : loadError ? '' : totalLabel} {!loading && !loadError && activeFilterCount ? t('collection.activeFilters', { count: formatNumber(activeFilterCount) }) : null}
-          </p>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <p className="page-eyebrow">{t('collection.eyebrow')}</p>
+            <h1 className="page-title">{t('collection.title')}</h1>
+            <p className="mt-1.5 text-sm text-slate-400" role="status">
+              {loading ? t('collection.loadingResults') : loadError ? '' : totalLabel} {!loading && !loadError && activeFilterCount ? t('collection.activeFilters', { count: formatNumber(activeFilterCount) }) : null}
+            </p>
+          </div>
+          <button type="button" className="secondary-button shrink-0 px-3 sm:hidden"
+            aria-controls="collection-actions" aria-expanded={actionsOpen} onClick={() => setActionsOpen(open => !open)}>
+            {t('collection.actions')} <Icon name="chevronRight" size={14} className={actionsOpen ? '-rotate-90' : 'rotate-90'} />
+          </button>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div id="collection-actions" className={`${actionsOpen ? 'flex' : 'hidden'} flex-wrap items-center gap-2 sm:flex`}>
           <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-sm text-slate-200">
             <span className="text-xs uppercase tracking-[0.14em] text-slate-400">{t('collection.currency')}</span>
             <select
@@ -467,18 +476,18 @@ function Collection() {
             onClick={() => setFiltersOpen((open) => !open)}
             aria-expanded={filtersOpen}
             aria-controls="collection-filters"
-            className={`secondary-button ${activeFilterCount ? 'border-brand-300/40' : ''}`}
+            className={`secondary-button max-sm:px-3 ${activeFilterCount ? 'border-brand-300/40' : ''}`}
           >
             <Icon name="filter" size={16} />
             {t('collection.filtersTitle')}
             {activeFilterCount ? <span className="rounded-full bg-brand-400 px-1.5 text-xs font-medium text-slate-950">{activeFilterCount}</span> : null}
           </button>
-          <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-sm">
+          <label className="flex min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-sm max-sm:flex-1">
             <span className="sr-only">{t('collection.sortBy')}</span>
             <select
               value={sortBy}
               onChange={(event) => handleSort(event.target.value as TableSortColumn)}
-              className="bg-transparent text-slate-100"
+              className="min-w-0 bg-transparent text-ellipsis text-slate-100 max-sm:w-full"
             >
               {SORT_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value} className="bg-slate-950">{t(option.labelKey)}</option>
@@ -494,12 +503,12 @@ function Collection() {
           >
             <span aria-hidden="true" className="text-base leading-none">{sortOrder === 'asc' ? '↑' : '↓'}</span>
           </button>
-          <div className="segmented" role="group" aria-label={t('collection.viewMode')}>
+          <div className="segmented max-sm:basis-[calc(100%-3rem)] max-sm:[&>button]:flex-1 max-sm:[&>button]:justify-center" role="group" aria-label={t('collection.viewMode')}>
             <button type="button" aria-pressed={viewMode === 'grid'} onClick={() => handleViewMode('grid')} aria-label={t('collection.viewGrid')} title={t('collection.viewGrid')}>
-              <Icon name="grid" size={16} /><span className="hidden sm:inline">{t('collection.viewGrid')}</span>
+              <Icon name="grid" size={16} /><span>{t('collection.viewGrid')}</span>
             </button>
             <button type="button" aria-pressed={viewMode === 'table'} onClick={() => handleViewMode('table')} aria-label={t('collection.viewTable')} title={t('collection.viewTable')}>
-              <Icon name="list" size={16} /><span className="hidden sm:inline">{t('collection.viewTable')}</span>
+              <Icon name="list" size={16} /><span>{t('collection.viewTable')}</span>
             </button>
           </div>
           <Link className="icon-button" to={`/wall?${filterParams}`} aria-label={t('dashboard.openWall')} title={t('dashboard.openWall')}>

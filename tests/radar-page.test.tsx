@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Radar from '../src/pages/Radar';
-import { formatCurrency, formatDate } from '../src/lib/format.js';
+import { formatCurrency, formatDate, formatNumber } from '../src/lib/format.js';
 import type { RadarRelease, RadarResponse } from '../shared/contracts/radar.js';
 
 const authState = vi.hoisted(() => ({
@@ -520,7 +520,7 @@ describe('Radar page', () => {
     const rendered = await renderRadar('/radar?page=8&limit=50&sort=artist');
     expect(getRadar.mock.calls[0][0]).toMatchObject({ page: 8, limit: 50, sort: 'artist' });
     expect(rendered.querySelector('[data-radar-filter="high_priority"]')?.textContent).toContain('205');
-    expect(rendered.querySelector('[data-radar-filter="in_collection"]')?.textContent).toContain('1302');
+    expect(rendered.querySelector('[data-radar-filter="in_collection"]')?.textContent).toContain(formatNumber(1302));
     await clickRadarFilter(rendered, 'high_priority');
     expect(getRadar.mock.calls[1][0]).toMatchObject({ page: 1, filter: 'high_priority' });
     const search = rendered.querySelector<HTMLInputElement>('[role="search"] input')!;
@@ -569,6 +569,23 @@ describe('Radar page', () => {
     expect(text).toContain(messages['radar.import.title']);
     expect(text).toContain(messages['radar.emptyTitle']);
     expect(text).toContain(messages['radar.emptyBody']);
+  });
+
+  it('keeps the result of a manual refresh when the opening status arrives late', async () => {
+    authState.capabilities.canUseRadar = true;
+    let finish!: (value: unknown) => void;
+    const pending = new Promise(resolve => { finish = resolve; });
+    getRadarStatus.mockReturnValueOnce(pending);
+    const rendered = await renderRadar();
+    const updateButton = Array.from(rendered.querySelectorAll('button'))
+      .find(button => button.textContent === messages['radar.updateAction'])!;
+    await act(async () => { updateButton.click(); });
+    expect(rendered.textContent).toContain(messages['radar.syncResultTitle']);
+    await act(async () => {
+      finish({ phase: 'idle', isRunning: false, wantlist: { totalFetched: 0 } });
+      await pending;
+    });
+    expect(rendered.textContent).toContain(messages['radar.syncResultTitle']);
   });
 
   it('offers a retry when the Wantlist fails to load and reloads it on demand', async () => {
@@ -951,7 +968,7 @@ describe('Radar page', () => {
 
     expect(missingLink).toBeNull();
     expect(singleLink?.getAttribute('href')).toBe('/release/91');
-    expect(multipleLink?.getAttribute('href')).toBe('/release/92');
+    expect(multipleLink?.getAttribute('href')).toBe('/collection?search=%23623');
     expect(text).toContain('View 1 copy in your collection');
     expect(text).toContain('View 3 copies in your collection');
   });

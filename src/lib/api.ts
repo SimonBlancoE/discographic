@@ -13,9 +13,7 @@ import {
   normalizeRandomRelease,
   normalizeReleaseDetail,
   normalizeWallResponse,
-  type CollectionRelease,
   type ReleaseDetail,
-  type WallRelease,
 } from '../../shared/contracts/release.js';
 import {
   normalizeRadarRelease,
@@ -113,17 +111,8 @@ type RawAccountUpdateResponse = AccountResponse & {
   message?: string;
 };
 
-type RawCollectionResponse = {
-  releases: CollectionRelease[];
-  displayCurrency: string | null;
-  pagination: CollectionPageResponse['pagination'];
-  filters: CollectionFilterOptions;
-};
-
-type RawWallResponse = {
-  releases: WallRelease[];
-  filters: CollectionFilterOptions;
-};
+// Subsequent pages can request facets=0 and retain the original selectors.
+type BrowseResponse<T> = Omit<T, 'filters'> & { filters?: CollectionFilterOptions };
 
 function toQueryString(params: QueryParams): string {
   return new URLSearchParams(
@@ -191,7 +180,7 @@ export const api = {
   getRadarRelease: async (id: string | number): Promise<RadarRelease> => (
     normalizeRadarRelease(await request(`/radar/${id}`))
   ),
-  getRadarStatus: async (): Promise<RadarUpdateRunStatus> => normalizeRadarUpdateRunStatus(await request('/radar/status')),
+  getRadarStatus: async (signal?: AbortSignal): Promise<RadarUpdateRunStatus> => normalizeRadarUpdateRunStatus(await request('/radar/status', { signal })),
   startRadarUpdateRun: async (): Promise<RadarUpdateRunStatus> => (
     normalizeRadarUpdateRunStatus(await request('/radar/update', { method: 'POST' }))
   ),
@@ -220,16 +209,16 @@ export const api = {
     const query = toQueryString({ format, locale });
     window.open(`${API_BASE}/radar/wantlist/template?${query}`, '_blank', 'noopener');
   },
-  getCollection: async (params: CollectionQuery = {}, signal?: AbortSignal): Promise<CollectionPageResponse> => {
-    const response = await request<RawCollectionResponse>(`/collection?${toQueryString(params)}`, { signal });
+  getCollection: async (params: CollectionQuery = {}, signal?: AbortSignal): Promise<BrowseResponse<CollectionPageResponse>> => {
+    const response = await request<BrowseResponse<CollectionPageResponse>>(`/collection?${toQueryString(params)}`, { signal });
     const normalized = normalizeCollectionResponse(response);
     return {
       ...normalized,
       filters: response.filters,
     };
   },
-  getCollectionCovers: async (params: CollectionQuery = {}, signal?: AbortSignal): Promise<WallCollectionResponse> => {
-    const response = await request<RawWallResponse>('/collection/covers?' + toQueryString({ ...params, compact: 1 }), { signal });
+  getCollectionCovers: async (params: CollectionQuery = {}, signal?: AbortSignal): Promise<BrowseResponse<WallCollectionResponse>> => {
+    const response = await request<BrowseResponse<WallCollectionResponse>>('/collection/covers?' + toQueryString({ ...params, compact: 1 }), { signal });
     const normalized = normalizeWallResponse(response);
     return {
       ...normalized,

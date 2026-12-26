@@ -18,11 +18,13 @@ import {
 import RadarWantlistImportPanel from '../components/RadarWantlistImportPanel';
 import { useAuth } from '../lib/AuthContext';
 import { getErrorMessage } from '../lib/errors';
-import { formatCurrency, formatDate } from '../lib/format';
+import { formatCurrency, formatDate, formatNumber } from '../lib/format';
 import { useI18n } from '../lib/I18nContext';
 import { api } from '../lib/api';
+import { useListPosition } from '../hooks/useListPosition';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import {
+  collectionMatchPath,
   getRadarCollectionMatchLabelKey,
   getRadarStateLabelKeys,
 } from '../lib/radarPresentation';
@@ -165,15 +167,15 @@ function RadarFilterPanel({ radar, selectedFilter, t, onFilterChange }: {
 
   return (
     <div data-radar-filter-panel="true">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+      <div className="mb-2 flex flex-wrap items-baseline gap-2 sm:gap-4">
         <p className="text-xs uppercase tracking-[0.14em] text-slate-400">{t('radar.filtersTitle')}</p>
         <button type="button" className="text-sm text-brand-200 hover:text-brand-100 aria-pressed:underline"
           data-radar-filter="everything" aria-pressed={selectedFilter === 'everything'}
           onClick={() => onFilterChange('everything')}>{t('radar.showAll')}</button>
-        <p className="text-sm text-slate-400" role="status">
+        <p className="ml-auto text-xs text-slate-400 sm:text-sm" role="status">
           {t('radar.filterCount', {
-            count: pagination?.total ?? count(selectedFilter),
-            total: pagination ? summary.total : items.length,
+            count: formatNumber(pagination?.total ?? count(selectedFilter)),
+            total: formatNumber(pagination ? summary.total : items.length),
           })}
         </p>
       </div>
@@ -187,7 +189,7 @@ function RadarFilterPanel({ radar, selectedFilter, t, onFilterChange }: {
                 ? 'border-brand-300/70 bg-brand-400/15 text-brand-100'
                 : 'border-white/10 bg-white/3 text-slate-300 hover:bg-white/5'}`}>
               <span className="text-xs leading-tight sm:text-sm">{t(labelKey)}</span>
-              <span className="font-display text-lg font-semibold tabular-nums xl:text-2xl">{count(id)}</span>
+              <span className="font-display text-lg font-semibold tabular-nums xl:text-2xl">{formatNumber(count(id))}</span>
             </button>
           );
         })}
@@ -255,7 +257,7 @@ function RadarReleaseRow({
   const location = useLocation();
 
   return (
-    <li className="p-3 sm:p-4">
+    <li className="p-3 transition hover:bg-white/3 sm:p-4">
       <Link to={detailPath} state={{ search: location.search }} data-radar-detail={String(releaseKey)}
         aria-label={`${t('radar.openDetail')} · ${item.artist} - ${item.title}`}
         className="group grid min-w-0 grid-cols-[64px_1fr] gap-x-3 gap-y-3 rounded-xl text-inherit no-underline sm:grid-cols-[80px_1fr] xl:grid-cols-[80px_1.2fr_2fr] xl:items-center">
@@ -267,7 +269,7 @@ function RadarReleaseRow({
           <p className="wrap-anywhere font-display text-lg font-semibold leading-tight text-white group-hover:text-brand-200">{item.title}</p>
           <p className="truncate text-sm text-slate-300" title={item.artist}>{item.artist}</p>
         </div>
-        <dl className="col-span-2 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4 xl:col-span-1">
+        <dl className="col-span-2 grid grid-cols-2 gap-2 text-sm wrap-anywhere sm:grid-cols-4 xl:col-span-1">
           {releaseFields.map(({ labelKey, value, valueClassName }) => (
             <div key={labelKey}>
               <dt className={RADAR_RELEASE_FIELD_LABEL_CLASS}>{t(labelKey)}</dt>
@@ -279,7 +281,7 @@ function RadarReleaseRow({
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 sm:pl-[92px]">
         {stateLabelKeys.map(key => <span key={key} className="rounded-full bg-brand-400/10 px-2.5 py-1 text-xs text-brand-200">{t(key)}</span>)}
         {collectionMatch?.primary_release_id != null && (
-          <Link to={`/release/${collectionMatch.primary_release_id}`} data-radar-collection={String(releaseKey)}
+          <Link to={collectionMatchPath(item, collectionMatch)} data-radar-collection={String(releaseKey)}
             className="inline-flex items-center gap-1.5 text-sm text-brand-200 hover:text-brand-100">
             <Icon name="collection" size={14} />
             {t(getRadarCollectionMatchLabelKey(collectionMatch.copy_count), { count: collectionMatch.copy_count })}
@@ -382,7 +384,9 @@ function Radar() {
   const showGettingStarted = !loading && !loadFailed && !hasItems;
   const updateActionDisabled = loading || actionBusy || updateRun.isRunning;
   const available = !accountUnavailable && capabilities.canUseRadar;
+  const initialStatus = useRef<AbortController | null>(null);
   const localSnapshot = useRef(false);
+  useListPosition(!loading && !loadFailed);
   const listRef = useRef<HTMLDivElement>(null);
 
   function changeQuery(patch: { page?: number; limit?: number; search?: string; filter?: RadarFilterId; sort?: string }) {
@@ -455,13 +459,14 @@ function Radar() {
       setUpdateError('');
       return;
     }
-    let cancelled = false;
-    api.getRadarStatus().then(result => {
-      if (!cancelled) setUpdateRun(result);
+    const controller = new AbortController();
+    initialStatus.current = controller;
+    api.getRadarStatus(controller.signal).then(result => {
+      if (!controller.signal.aborted) setUpdateRun(result);
     }).catch(() => {
-      if (!cancelled) setUpdateStatusError(t('radar.updateStatusError'));
+      if (!controller.signal.aborted) setUpdateStatusError(t('radar.updateStatusError'));
     });
-    return () => { cancelled = true; };
+    return () => controller.abort();
   }, [available]);
 
   useEffect(() => {
@@ -511,6 +516,7 @@ function Radar() {
   }, [accountUnavailable, capabilities.canUseRadar, updateRun.isRunning, actionBusy]);
 
   async function handleStartUpdate() {
+    initialStatus.current?.abort();
     setActionBusy(true);
     setUpdateError('');
 
@@ -580,13 +586,13 @@ function Radar() {
   }
 
   return (
-    <section className="space-y-4">
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+    <section className="space-y-3 sm:space-y-4">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <p className="page-eyebrow">Discogs</p>
           <h1 className="page-title">{t('radar.eyebrow')}</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 max-sm:[&>button]:flex-1 max-sm:[&>button]:px-2">
           <button
             type="button"
             onClick={showWantlistImportPanel}
@@ -624,7 +630,8 @@ function Radar() {
         })
         : null}
 
-      <details className="glass-panel px-4 py-3 text-sm text-slate-300"
+      <details className={updateRun.phase === 'idle' && !updateStatusError
+        ? 'text-xs text-slate-400' : 'glass-panel px-4 py-3 text-sm text-slate-300'}
         open={updateRun.isRunning || Boolean(updateStatusError) || updateRun.phase === 'failed'}>
         <summary className="cursor-pointer text-slate-400">{t('radar.updateTitle')} · <span className="text-brand-200">{t(`radar.updatePhase.${updateRun.phase}`)}</span></summary>
         <p className="mt-2">{t('radar.updateBody')}</p>
@@ -643,9 +650,9 @@ function Radar() {
       <RadarFilterPanel radar={radar} selectedFilter={selectedFilter} t={t} onFilterChange={filter => changeQuery({ filter })} />
 
       {radar.pagination && (
-        <div className="glass-panel flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center">
+        <div className="glass-panel flex flex-wrap items-center gap-2 p-2.5 max-sm:[&>div]:basis-full">
           <SearchBar value={search} onChange={value => changeQuery({ search: value })} placeholder={t('radar.searchPlaceholder')} />
-          <label className="flex items-center justify-between gap-3 px-2 text-sm text-slate-400">
+          <label className="flex min-w-0 items-center justify-between gap-2 text-sm text-slate-400 max-sm:flex-1">
             {t('collection.sortBy')}
             <select className="min-w-0 rounded-lg bg-slate-900 p-2 text-slate-100" value={sort} onChange={event => changeQuery({ sort: event.target.value })}>
               {RADAR_SORTS.map(key => <option key={key} value={key}>{t(`radar.sort.${key}`)}</option>)}

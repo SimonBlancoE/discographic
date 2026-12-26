@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
 import { getErrorMessage } from '../lib/errors';
 import { useI18n } from '../lib/I18nContext';
+import { useListPosition } from '../hooks/useListPosition';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { createCollectionFilters, getActiveCollectionFilters } from '../../shared/collectionFilters.js';
 import type { WallCollectionResponse } from '../lib/types';
@@ -21,6 +22,7 @@ function CollectionWall() {
   const hasFacets = useRef(false);
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
+  useListPosition(!loading);
   const [error, setError] = useState('');
 
   useEffect(() => {
